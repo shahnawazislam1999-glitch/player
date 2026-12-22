@@ -398,6 +398,13 @@ object YouTube {
         prefs(ctx).edit().putInt("yt_max_h", h).apply()
     }
 
+    /** Save every watched video so the next play works without internet. */
+    fun autoSave(ctx: Context): Boolean = prefs(ctx).getBoolean("yt_auto_save", true)
+
+    fun setAutoSave(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("yt_auto_save", on).apply()
+    }
+
     fun captionLang(ctx: Context): String = prefs(ctx).getString("yt_cap_lang", "en") ?: "en"
 
     fun setCaptionLang(ctx: Context, lang: String) {

@@ -2917,6 +2917,20 @@ class PlayerUi(
         }.start()
     }
 
+    /** Saves a copy in the background while the video streams (only kinds that can be stored as files). */
+    private fun autoSaveOffline(r: YouTube.Resolved) {
+        val ctx = act.applicationContext
+        val kind = r.plan.kind
+        if (!YouTube.autoSave(ctx) || r.plan.label == "audio only") return
+        if (kind != YouTube.KIND_MERGED && kind != YouTube.KIND_PROGRESSIVE) return
+        if (Offline.get(ctx, r.id) != null || DownloadService.isBusy(r.id)) return
+        try {
+            DownloadService.start(ctx, r.id, r.title, YouTube.maxHeight(ctx))
+        } catch (e: Exception) {
+            // Android refused the background start: the video still plays online
+        }
+    }
+
     /** Plays the video that was saved with the offline download button (and its saved subtitles). */
     private fun startOffline(e: Offline.Entry, d: VideoData, cues: List<Srt.Cue>, startMs: Long) {
         val p = exo ?: return
@@ -2955,6 +2969,7 @@ class PlayerUi(
         YouTube.addHistory(act.applicationContext, r.id, r.title, r.uploader)
         p.setMediaSource(YtMedia.build(r.plan), startMs)
         p.prepare()
+        autoSaveOffline(r)
         val savedSecond = d.loadSecondSrt()
         if (savedSecond != null) engine.loadSecond(Srt.parse(savedSecond), false)
         if (cues.isNotEmpty()) {

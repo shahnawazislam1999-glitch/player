@@ -409,6 +409,36 @@ class MainActivity : AppCompatActivity() {
         return box
     }
 
+    /** Pick a picture size, then press Download. Does not change the streaming quality. */
+    private fun pickDownloadQuality(id: String, title: String, onStarted: () -> Unit) {
+        if (DownloadService.isBusy(id)) {
+            Toast.makeText(this, "Already downloading this video", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val heights = intArrayOf(144, 240, 360, 480, 720, 1080)
+        var chosen = heights.indexOf(YouTube.maxHeight(this)).coerceAtLeast(0)
+        val labels = heights.map { it.toString() + "p" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(if (Offline.get(this, id) != null) "Download again (replaces the saved copy)" else "Download quality")
+            .setSingleChoiceItems(labels, chosen) { _, i -> chosen = i }
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Download") { _, _ ->
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    askNotifDl.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                try {
+                    DownloadService.start(this, id, title, heights[chosen])
+                    Toast.makeText(this, "Saving " + labels[chosen] + " for offline play...", Toast.LENGTH_LONG).show()
+                    onStarted()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Could not start the download", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
+    }
+
     private fun showYoutubeDialog() {
         val act = this
         val textC = ContextCompat.getColor(act, R.color.text)
@@ -554,10 +584,10 @@ class MainActivity : AppCompatActivity() {
         fun dlText(id: String?) {
             val saved = id != null && Offline.get(act, id) != null
             dlBtn.text = when {
-                id == null -> "Download offline (" + YouTube.maxHeight(act) + "p + subtitles)"
-                saved -> "Saved offline \u2713  (tap to download again at " + YouTube.maxHeight(act) + "p)"
+                id == null -> "Download offline (choose quality)"
+                saved -> "Saved offline \u2713  (tap to download again)"
                 DownloadService.isBusy(id) -> "Downloading... (see the notification)"
-                else -> "Download offline (" + YouTube.maxHeight(act) + "p + subtitles)"
+                else -> "Download offline (choose quality)"
             }
         }
         dlText(null)
@@ -566,21 +596,8 @@ class MainActivity : AppCompatActivity() {
             val id = YouTube.extractId(input.text.toString())
             if (id == null) {
                 Toast.makeText(act, "Paste a YouTube link first", Toast.LENGTH_SHORT).show()
-            } else if (DownloadService.isBusy(id)) {
-                Toast.makeText(act, "Already downloading this video", Toast.LENGTH_SHORT).show()
             } else {
-                if (Build.VERSION.SDK_INT >= 33 &&
-                    ContextCompat.checkSelfPermission(act, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    askNotifDl.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                try {
-                    DownloadService.start(act, id, knownTitle(id) ?: "YouTube video", YouTube.maxHeight(act))
-                    Toast.makeText(act, "Saving " + YouTube.maxHeight(act) + "p video + subtitles for offline play...", Toast.LENGTH_LONG).show()
-                    dlText(id)
-                } catch (e: Exception) {
-                    Toast.makeText(act, "Could not start the download", Toast.LENGTH_LONG).show()
-                }
+                pickDownloadQuality(id, knownTitle(id) ?: "YouTube video") { dlText(id) }
             }
         }
         offBtn.setOnClickListener {
@@ -595,6 +612,12 @@ class MainActivity : AppCompatActivity() {
         val offLp = LinearLayout.LayoutParams(MATCH, WRAP)
         offLp.setMargins(0, dp(10), 0, 0)
         col.addView(offBtn, offLp)
+        val autoBox = android.widget.CheckBox(act)
+        autoBox.text = "Auto-save watched videos for offline"
+        autoBox.setTextColor(textC)
+        autoBox.isChecked = YouTube.autoSave(act)
+        autoBox.setOnCheckedChangeListener { _, on -> YouTube.setAutoSave(act, on) }
+        col.addView(autoBox, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // tabs: Recent / Favourites
         var tab = if (YouTube.history(act).isNotEmpty() || YouTube.favorites(act).isEmpty()) 0 else 1
@@ -715,6 +738,14 @@ class MainActivity : AppCompatActivity() {
                     if (prevId == h.id) heartIcon(prevHeart, YouTube.isFavorite(act, h.id))
                     renderList()
                 }
+                val dl = ImageView(act)
+                dl.setPadding(dp(10), dp(10), dp(10), dp(10))
+                val isSaved = Offline.get(act, h.id) != null
+                dl.setImageResource(if (isSaved) R.drawable.ic_download_done else R.drawable.ic_download)
+                dl.setColorFilter(if (isSaved) accent else Color.argb(170, 255, 255, 255))
+                dl.contentDescription = if (isSaved) "Saved offline" else "Download"
+                dl.setOnClickListener { pickDownloadQuality(h.id, h.title) {} }
+                row.addView(dl, LinearLayout.LayoutParams(dp(44), dp(44)))
                 row.addView(heart, LinearLayout.LayoutParams(dp(44), dp(44)))
                 row.setOnClickListener {
                     dialogRef?.dismiss()
