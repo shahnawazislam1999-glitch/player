@@ -10,7 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 
 /**
- * Thin horizontal line with a ring-shaped thumb (full screen video: position bar and volume bar).
+ * Thin horizontal line in red, with no thumb (full screen video: position bar and volume bar).
  * Values are fractions 0..1. [onStart] / [onChange] / [onEnd] only fire for the user's finger.
  */
 class FsSlider(ctx: Context) : View(ctx) {
@@ -40,15 +40,6 @@ class FsSlider(ctx: Context) : View(ctx) {
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 3f * d
-    }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.5f * d
-        color = Color.WHITE
-    }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(190, 0, 0, 0)
     }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(215, 255, 255, 255)
@@ -123,7 +114,7 @@ class FsSlider(ctx: Context) : View(ctx) {
         val tx = x0 + (x1 - x0) * frac
         track.color = Color.argb(95, 255, 255, 255)
         c.drawLine(x0, cy, x1, cy, track)
-        track.color = Color.argb(235, 255, 255, 255)
+        track.color = Color.parseColor("#FF0000")   // YouTube red
         c.drawLine(x0, cy, tx, cy, track)
         // star (yellow) and bookmark (blue) markers; both on one sentence = yellow top / blue bottom
         if (durMs > 0L) {
@@ -145,9 +136,6 @@ class FsSlider(ctx: Context) : View(ctx) {
                 }
             }
         }
-        val r = (if (dragging) 10f else 8f) * d
-        c.drawCircle(tx, cy, r, fill)
-        c.drawCircle(tx, cy, r, ring)
         val ty = cy - 16f * d
         text.textAlign = Paint.Align.LEFT
         if (leftText.isNotEmpty()) c.drawText(leftText, x0, ty, text)
