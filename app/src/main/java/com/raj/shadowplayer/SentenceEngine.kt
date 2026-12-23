@@ -129,6 +129,11 @@ class SentenceEngine(
             if (f != -1) i = f
         }
         if (free) {
+            val p = player()
+            if (p != null) {
+                p.setPlaybackSpeed(settings.speed.coerceIn(0.25f, 4f))
+                if (play) p.play()
+            }
             publish()
             return
         }
@@ -425,6 +430,7 @@ class SentenceEngine(
                 sentenceIndex = next
             } else {
                 passageCount++
+                if (passageCount >= maxPass && settings.loopVideo) passageCount = 0
                 if (passageCount >= maxPass) {
                     playing = false
                     var f = firstPlayable()
@@ -684,7 +690,11 @@ class SentenceEngine(
     // ------------------------------------------------------------------ unlink (free play): the film just plays, subtitles follow it
 
     fun setUnlinked(on: Boolean) {
-        if (!hasSubs) return
+        if (!hasSubs) {
+            free = on
+            if (!on) main.removeCallbacks(freeRunnable)
+            return
+        }
         if (on) enterFree() else exitFree()
     }
 

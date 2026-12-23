@@ -20,6 +20,11 @@ class PlayerSettings(private val prefs: SharedPreferences) {
         set(v) { field = v; prefs.edit().putFloat("s_speed", v).apply() }
     var syncOffset: Double = prefs.getFloat("s_sync", 0f).toDouble()
         set(v) { field = v; prefs.edit().putFloat("s_sync", v.toFloat()).apply() }
+    /** Unlink (film plays normally) is ON until the user links it; the last choice is remembered. */
+    var unlinked: Boolean = prefs.getBoolean("s_unlinked", true)
+        set(v) { field = v; prefs.edit().putBoolean("s_unlinked", v).apply() }
+    var loopVideo: Boolean = prefs.getBoolean("s_loop_video", false)
+        set(v) { field = v; prefs.edit().putBoolean("s_loop_video", v).apply() }
     var shuffle: Boolean = prefs.getBoolean("s_shuffle", false)
         set(v) { field = v; prefs.edit().putBoolean("s_shuffle", v).apply() }
     var starredOnly: Boolean = prefs.getBoolean("s_starred_only", false)

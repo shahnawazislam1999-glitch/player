@@ -409,7 +409,7 @@ class PlayerUi(
         fsPlay.setOnClickListener { engine.cmd("toggle"); poke() }
         fsNext.setOnClickListener { engine.cmd("next"); poke() }
         fsTextOnly.setOnClickListener { setTextOnly(!textOnly); poke() }
-        fsUnlink.setOnClickListener { setUnlinked(!unlinked); poke() }
+        fsUnlink.setOnClickListener { setUnlinked(!unlinked); settings.unlinked = unlinked; poke() }
         fsHide.setOnClickListener { engine.cmd("hide"); poke() }
         fsBookmark.setOnClickListener { engine.cmd("bookmark"); poke() }
         fsStar.setOnClickListener { engine.cmd("star"); poke() }
@@ -613,7 +613,10 @@ class PlayerUi(
                 savePos()
                 // in the sentence player the engine decides what happens at the end; plain / unlinked play moves on to the next video
                 if (!engine.hasSubs || engine.isFree) {
-                    if (!requestVideo(1)) showFsUi()
+                    if (settings.loopVideo) {
+                        exo?.seekTo(0L)
+                        exo?.play()
+                    } else if (!requestVideo(1)) showFsUi()
                 }
             }
         }
@@ -2153,6 +2156,19 @@ class PlayerUi(
         item("Video \u2194 Subtitle sync", "Offset: " + fmtSync(settings.syncOffset) + "  (tap to adjust)") { showSyncDialog() }
         item("Playback settings", "Speed, passage loops, lines per group, shuffle") { showPlaybackDialog() }
         header("VIDEO")
+        item(
+            "Loop video",
+            if (settings.loopVideo) "On: starts again from the beginning at the end (tap to turn off)"
+            else "Off (tap to turn on)"
+        ) {
+            settings.loopVideo = !settings.loopVideo
+            toastShort(if (settings.loopVideo) "Loop video on" else "Loop video off")
+            val p = exo
+            if (settings.loopVideo && p != null && p.playbackState == Player.STATE_ENDED && (!engine.hasSubs || engine.isFree)) {
+                p.seekTo(0L)
+                p.play()
+            }
+        }
         item("Previous video", "Play the video before this one in the list") { if (!requestVideo(-1)) toastShort("This is the first video") }
         item("Next video", "Play the video after this one in the list") { if (!requestVideo(1)) toastShort("This is the last video") }
         item("Find subtitles next to the video", "Looks for a .srt with the same name (one-time all-files permission)") { (act as? PlayerActivity)?.askAllFilesAccess() }
@@ -2815,7 +2831,8 @@ class PlayerUi(
         recovering = false
         audioList = emptyList()
         audioChipWanted = false
-        unlinked = false
+        unlinked = settings.unlinked
+        engine.setUnlinked(unlinked)
         updateUnlinkUi()
         videoAspect = 16f / 9f
         uiPinned = false
@@ -2826,7 +2843,7 @@ class PlayerUi(
         val savedMain = d.loadMainSrt()
         val cues: List<Srt.Cue> = if (savedMain != null) Srt.parse(savedMain) else emptyList()
         if (cues.isNotEmpty()) activeSubLabel = "Saved subtitles"
-        val startMs = if (cues.isEmpty()) d.positionMs.coerceAtLeast(0L) else 0L
+        val startMs = if (cues.isEmpty() || unlinked) d.positionMs.coerceAtLeast(0L) else 0L
         ytGen++                       // a lookup still running for the previous YouTube video must not start anymore
         ytActive = item.key.startsWith("yt_")
         ytId = if (ytActive) item.key.removePrefix("yt_") else ""

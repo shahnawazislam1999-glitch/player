@@ -10,6 +10,7 @@ No web page, no uploads: open the app, allow file access, pick a video.
   - quick tap with two fingers = add the sentence on screen to the starred list
   - slide left/right = seek, slide up/down on left half = brightness, right half = volume
 - Button strip: previous, play, next, unlink, hide, bookmark, audio track, repeat, star, translated subtitle, copy, edit, delete, subtitles on/off, jump, landscape/portrait, lock.
+- Subtitle link is OFF by default (film plays normally); your last choice is remembered. 3-dot menu > Loop video replays from the start.
 - 3-dot menu: delay, playback settings (speed, passage loops, lines per group, sync, shuffle, starred only), previous/next video, upload subtitles/translated subtitles, Words, Range (pin / hide / delete), starred list, bulk delete.
 - Subtitles: loaded from the video itself (MKV/MP4 text tracks), from a .srt next to the video (needs the one-time "All files access", menu entry), or uploaded from the 3-dot menu. They are remembered per video together with stars, bookmarks, hidden lines and position.
 - Without subtitles it behaves as a normal player.
