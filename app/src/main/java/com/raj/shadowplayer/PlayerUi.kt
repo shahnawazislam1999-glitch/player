@@ -152,6 +152,9 @@ class PlayerUi(
     private val fsNext = ImageView(act)
     private val fsUnlink = ImageView(act)
     private val fsHide = ImageView(act)
+    private val fsTop = LinearLayout(act)
+    private val fsTitle = android.widget.TextView(act)
+    private val fsList = ImageView(act)
     private val fsBookmark = ImageView(act)
     private val fsAudio = ImageView(act)
     private val fsRepeatWrap = FrameLayout(act)
@@ -385,7 +388,7 @@ class PlayerUi(
         fsLock.contentDescription = "Lock the screen"
         for (b in listOf(fsPrev, fsPlay, fsNext, fsTextOnly, fsUnlink, fsHide, fsBookmark, fsAudio, fsRepeat, fsStar, fsSub2, fsMore,
             fsCopy, fsEdit, fsDelete, fsSubsToggle, fsJump, fsOrient, fsLock)) {
-            b.alpha = 0.35f
+            b.alpha = 0.9f
             b.setPadding(dp(11), dp(11), dp(11), dp(11))
         }
         // repeat icon with a small number in the corner (how many times each sentence repeats)
@@ -445,13 +448,45 @@ class PlayerUi(
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) poke()
             false
         }
-        val stripLp = FrameLayout.LayoutParams(itemPx * FS_STRIP_VISIBLE, itemPx, Gravity.TOP or Gravity.END)
-        stripLp.setMargins(0, dp(4), dp(6) + itemPx, 0)
+        // round buttons under the title, with a springy press animation
+        for (i in 0 until fsControls.childCount) {
+            val v = fsControls.getChildAt(i)
+            v.background = android.graphics.drawable.InsetDrawable(circleBg(), dp(3))
+            val inner = if (v === fsRepeatWrap) fsRepeat else v
+            inner.setPadding(dp(12), dp(12), dp(12), dp(12))
+            springy(v)
+        }
+        val stripLp = FrameLayout.LayoutParams(itemPx * FS_STRIP_VISIBLE, itemPx, Gravity.TOP or Gravity.START)
+        stripLp.setMargins(dp(8), dp(58), 0, 0)
         panel.addView(fsStrip, stripLp)
-        val moreLp = FrameLayout.LayoutParams(itemPx, itemPx, Gravity.TOP or Gravity.END)
-        moreLp.setMargins(0, dp(4), dp(6), 0)
-        fsMore.visibility = View.GONE
-        panel.addView(fsMore, moreLp)
+
+        // top bar: back, video name, all videos, more
+        fsTop.gravity = Gravity.CENTER_VERTICAL
+        fsTop.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xB3000000.toInt(), 0))
+        fsTop.setPadding(dp(6), dp(6), dp(6), dp(6))
+        val back = ImageView(act)
+        back.setImageDrawable(androidx.appcompat.graphics.drawable.DrawerArrowDrawable(act).apply { progress = 1f; color = Color.WHITE })
+        back.scaleType = ImageView.ScaleType.CENTER
+        back.contentDescription = "Back"
+        back.setOnClickListener { act.onBackPressedDispatcher.onBackPressed() }
+        fsTitle.setTextColor(Color.WHITE)
+        fsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        fsTitle.maxLines = 1
+        fsTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+        fsList.setImageResource(R.drawable.ic_sort)
+        fsList.contentDescription = "All videos"
+        fsList.setPadding(dp(11), dp(11), dp(11), dp(11))
+        fsList.setOnClickListener { showVideoList() }
+        fsMore.setPadding(dp(11), dp(11), dp(11), dp(11))
+        fsMore.alpha = 1f
+        fsTop.addView(back, LinearLayout.LayoutParams(itemPx, itemPx))
+        fsTop.addView(fsTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        fsTop.addView(fsList, LinearLayout.LayoutParams(itemPx, itemPx))
+        fsTop.addView(fsMore, LinearLayout.LayoutParams(itemPx, itemPx))
+        springy(back); springy(fsList); springy(fsMore)
+        fsTop.visibility = View.GONE
+        panel.addView(fsTop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         // [FS_SEEKBAR] position bar (bottom of the screen, below the subtitle)
         seekBar.contentDescription = "Video position"
@@ -917,6 +952,67 @@ class PlayerUi(
      *  - press and slide left / right = move the video backward / forward (the page's sentence player follows when you let go)
      */
     @Suppress("ClickableViewAccessibility")
+    private fun circleBg() = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.OVAL
+        setColor(0x8C10131F.toInt())
+        setStroke(dp(1), 0x26FFFFFF)
+    }
+
+    private fun springy(v: View) {
+        v.setOnTouchListener { b, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                main.removeCallbacks(hideRunnable)
+                b.animate().scaleX(0.8f).scaleY(0.8f).setDuration(90).start()
+            } else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                b.animate().scaleX(1f).scaleY(1f).setDuration(320)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(4f)).start()
+                poke()
+            }
+            false
+        }
+    }
+
+    /** Side sheet with every video of the current list; tap one to play it. */
+    private fun showVideoList() {
+        val owner = dialogOwner() ?: return
+        val items = Playlist.items
+        val dlg = android.app.Dialog(owner)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val col = LinearLayout(owner)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(12), dp(16), dp(12), dp(16))
+        var current: View? = null
+        items.forEachIndexed { i, v ->
+            val row = android.widget.TextView(owner)
+            val on = i == Playlist.index
+            row.text = (if (on) "\u25B6  " else "") + v.name + "\n" + fmtDuration(v.durationMs)
+            row.setTextColor(if (on) Color.parseColor("#FF8A4C") else Color.WHITE)
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            row.setPadding(dp(14), dp(12), dp(14), dp(12))
+            row.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor(if (on) "#33FF8A4C" else "#141B34"))
+            }
+            row.setOnClickListener { dlg.dismiss(); if (!on) requestVideo(i - Playlist.index) }
+            if (on) current = row
+            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+        val scroll = android.widget.ScrollView(owner)
+        scroll.setBackgroundColor(Color.parseColor("#F20B1020"))
+        scroll.addView(col)
+        dlg.setContentView(scroll)
+        dlg.show()
+        val width = minOf(dp(380), (act.resources.displayMetrics.widthPixels * 0.85f).toInt())
+        dlg.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+            setGravity(Gravity.END)
+            setLayout(width, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        scroll.translationX = width.toFloat()
+        scroll.animate().translationX(0f).setDuration(260).start()
+        scroll.post { current?.let { scroll.scrollTo(0, it.top) } }
+    }
+
     private fun setupFsGestures() {
         val slop = ViewConfiguration.get(act).scaledTouchSlop
         val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
@@ -948,6 +1044,12 @@ class PlayerUi(
                 if (dir != 0) startHoldSkip(dir)
             }
             holdPending = false
+        }
+        val midHold = Runnable {
+            if (!locked && !multiActive && !swiping && adjMode == 0 && !isSideX(holdDownX)) {
+                tapLayer.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                engine.cmd("hide")
+            }
         }
         val detector = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
@@ -1024,12 +1126,15 @@ class PlayerUi(
                         holdDownY = e.y
                         main.removeCallbacks(holdTrigger)
                         main.postDelayed(holdTrigger, longPressMs)
+                        main.removeCallbacks(midHold)
+                        main.postDelayed(midHold, 1000L)
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
                         holdPending = false
                         main.removeCallbacks(holdTrigger)
                         stopHoldSkip()
                         multiActive = true
+                        main.removeCallbacks(midHold)
                         if (e.pointerCount == 2) {
                             twoTapOk = true
                             twoDownAt = e.eventTime
@@ -1040,6 +1145,7 @@ class PlayerUi(
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        if (Math.abs(e.x - holdDownX) > slop || Math.abs(e.y - holdDownY) > slop) main.removeCallbacks(midHold)
                         if (holdPending && (Math.abs(e.x - holdDownX) > slop || Math.abs(e.y - holdDownY) > slop)) {
                             holdPending = false
                             main.removeCallbacks(holdTrigger)
@@ -1060,6 +1166,7 @@ class PlayerUi(
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         holdPending = false
                         main.removeCallbacks(holdTrigger)
+                        main.removeCallbacks(midHold)
                         stopHoldSkip()
                         if (multiActive) multiEndAt = android.os.SystemClock.uptimeMillis()
                         twoTapOk = false
@@ -1256,6 +1363,7 @@ class PlayerUi(
         val show = fullscreen && fsUiVisible && !locked
         tapLayer.visibility = if (fullscreen) View.VISIBLE else View.GONE
         fade(fsStrip, show)
+        fade(fsTop, show)
         fade(fsMore, show)
         fade(seekBar, show)
         // the faint speaker chip is only for the normal (not full screen) player; full screen has the audio button in the strip
@@ -2020,7 +2128,7 @@ class PlayerUi(
             fsBookmark.alpha = 0.95f
             fsBookmark.setColorFilter(Color.parseColor("#6EC1FF"))
         } else {
-            fsBookmark.alpha = 0.35f
+            fsBookmark.alpha = 0.9f
             fsBookmark.clearColorFilter()
         }
         fsStar.setImageResource(if (flagStar) R.drawable.ic_star else R.drawable.ic_star_border)
@@ -2028,7 +2136,7 @@ class PlayerUi(
             fsStar.alpha = 0.95f
             fsStar.setColorFilter(Color.parseColor("#FFD54A"))
         } else {
-            fsStar.alpha = 0.35f
+            fsStar.alpha = 0.9f
             fsStar.clearColorFilter()
         }
         val eff = if (flagCustomRepeat > 0) flagCustomRepeat else flagGlobalRepeat
@@ -2039,18 +2147,18 @@ class PlayerUi(
         } else {
             fsRepeatBadge.visibility = View.GONE
         }
-        fsAudio.alpha = if (audioList.size >= 2) 0.35f else 0.18f
+        fsAudio.alpha = if (audioList.size >= 2) 0.9f else 0.4f
         if (sub2Has && sub2On) {
             fsSub2.alpha = 0.95f
             fsSub2.setColorFilter(Color.parseColor("#7CE38B"))
         } else {
-            fsSub2.alpha = if (sub2Has) 0.35f else 0.18f
+            fsSub2.alpha = if (sub2Has) 0.9f else 0.4f
             fsSub2.clearColorFilter()
         }
         // subtitles on / off: lit (orange) when the subtitles are switched off
         fsSubsToggle.setImageResource(if (subsVisible) R.drawable.ic_subs_on else R.drawable.ic_subs_off)
         if (subsVisible) {
-            fsSubsToggle.alpha = 0.35f
+            fsSubsToggle.alpha = 0.9f
             fsSubsToggle.clearColorFilter()
         } else {
             fsSubsToggle.alpha = 0.95f
@@ -2061,7 +2169,7 @@ class PlayerUi(
             fsTextOnly.alpha = 0.95f
             fsTextOnly.setColorFilter(Color.parseColor("#FFE24A"))
         } else {
-            fsTextOnly.alpha = 0.35f
+            fsTextOnly.alpha = 0.9f
             fsTextOnly.clearColorFilter()
         }
         // landscape / portrait: shows the mode the screen is in now, lit (orange) in portrait
@@ -2070,7 +2178,7 @@ class PlayerUi(
             fsOrient.alpha = 0.95f
             fsOrient.setColorFilter(Color.parseColor("#FF8A4C"))
         } else {
-            fsOrient.alpha = 0.35f
+            fsOrient.alpha = 0.9f
             fsOrient.clearColorFilter()
         }
     }
@@ -2402,7 +2510,7 @@ class PlayerUi(
             fsUnlink.setColorFilter(Color.parseColor("#FF8A4C"))
             fsUnlink.contentDescription = "Film plays normally (tap to link subtitles again)"
         } else {
-            fsUnlink.alpha = 0.35f
+            fsUnlink.alpha = 0.9f
             fsUnlink.clearColorFilter()
             fsUnlink.contentDescription = "Unlink subtitles: play the film normally"
         }
@@ -2811,6 +2919,7 @@ class PlayerUi(
     /** Opens a video. Its saved subtitles / stars / position come back; without subtitles it plays like a normal video player. */
     fun open(item: VideoItem) {
         if (released) return
+        fsTitle.text = item.name
         savePos()
         val p = ensurePlayer()
         val d = VideoData(act.applicationContext, item.key)

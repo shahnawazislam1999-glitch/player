@@ -91,6 +91,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private val progId = View.generateViewId()
+
+    /** Small "press in, bounce back" feedback for anything tappable. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun springy(v: View) {
+        v.setOnTouchListener { b, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN)
+                b.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
+            else if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+                b.animate().scaleX(1f).scaleY(1f).setDuration(280)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+            false
+        }
+    }
+
     private fun iconBtn(iconRes: Int, desc: String, onClick: (View) -> Unit): ImageView {
         val t = ImageView(this)
         t.setImageResource(iconRes)
@@ -157,7 +172,8 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(ContextCompat.getColor(this, R.color.bg))
+        root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#1B1740"), Color.parseColor("#0B1020"), Color.parseColor("#070A14")))
 
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -170,6 +186,9 @@ class MainActivity : AppCompatActivity() {
         titleView.setTypeface(titleView.typeface, android.graphics.Typeface.BOLD)
         titleView.maxLines = 1
         titleView.ellipsize = TextUtils.TruncateAt.END
+        val logo = ImageView(this)
+        logo.setImageResource(R.drawable.app_logo)
+        bar.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
         bar.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(iconBtn(R.drawable.ic_youtube, "Play a YouTube link") { showYoutubeDialog() }, LinearLayout.LayoutParams(dp(48), dp(48)))
         bar.addView(iconBtn(R.drawable.ic_search, "Search") { toggleSearch() }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -218,23 +237,23 @@ class MainActivity : AppCompatActivity() {
         continueCard = LinearLayout(this)
         continueCard.orientation = LinearLayout.HORIZONTAL
         continueCard.gravity = Gravity.CENTER_VERTICAL
-        continueCard.setPadding(dp(10), dp(10), dp(14), dp(10))
+        continueCard.setPadding(dp(1), dp(1), dp(1), dp(1))
         val cbg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.parseColor("#2A1F3D"), Color.parseColor("#1C2547")))
-        cbg.cornerRadius = dp(16).toFloat()
+        cbg.cornerRadius = dp(21).toFloat()
         cbg.setStroke(dp(1), Color.parseColor("#5A3A4E"))
         continueCard.background = cbg
         continueCard.visibility = View.GONE
         val cbox = FrameLayout(this)
         val cthumbBg = GradientDrawable()
         cthumbBg.setColor(Color.parseColor("#141B34"))
-        cthumbBg.cornerRadius = dp(10).toFloat()
+        cthumbBg.cornerRadius = dp(20).toFloat()
         cbox.background = cthumbBg
         cbox.clipToOutline = true
         contThumb = ImageView(this)
         contThumb.scaleType = ImageView.ScaleType.CENTER_CROP
         cbox.addView(contThumb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val scrim = View(this)
-        scrim.setBackgroundColor(Color.argb(70, 0, 0, 0))
+        scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x22000000, 0x55000000, 0xF2000000.toInt()))
         cbox.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val playDisc = FrameLayout(this)
         val pdBg = GradientDrawable()
@@ -245,16 +264,16 @@ class MainActivity : AppCompatActivity() {
         playIc.setImageResource(R.drawable.ic_play)
         playIc.setColorFilter(Color.parseColor("#1A1020"))
         playDisc.addView(playIc, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-        cbox.addView(playDisc, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
-        continueCard.addView(cbox, LinearLayout.LayoutParams(dp(112), dp(63)))
+        cbox.addView(playDisc, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+        continueCard.addView(cbox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
         val ccol = LinearLayout(this)
         ccol.orientation = LinearLayout.VERTICAL
         val cLabel = TextView(this)
-        cLabel.text = "CONTINUE WATCHING"
+        cLabel.text = "Continue watching"
         cLabel.setTextColor(ContextCompat.getColor(this, R.color.accent))
         cLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         cLabel.setTypeface(cLabel.typeface, android.graphics.Typeface.BOLD)
-        cLabel.letterSpacing = 0.08f
+        cLabel.letterSpacing = 0f
         contTitle = TextView(this)
         contTitle.setTextColor(Color.WHITE)
         contTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -282,18 +301,29 @@ class MainActivity : AppCompatActivity() {
         plp.setMargins(0, dp(6), 0, 0)
         ccol.addView(contProgress, plp)
         ccol.addView(contMeta)
-        val cclp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        cclp.setMargins(dp(12), 0, 0, 0)
-        continueCard.addView(ccol, cclp)
+        ccol.setPadding(dp(16), 0, dp(16), dp(12))
+        cbox.addView(ccol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         val ccardLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         ccardLp.setMargins(dp(14), dp(2), dp(14), dp(6))
         root.addView(continueCard, ccardLp)
         styleChips()
+        for (i in 2 until bar.childCount) {
+            bar.getChildAt(i).background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(0x14FFFFFF) }, dp(4))
+            bar.getChildAt(i).setPadding(dp(13), dp(13), dp(13), dp(13))
+            springy(bar.getChildAt(i))
+        }
+        chips.forEach { springy(it) }
+        springy(continueCard)
 
         val body = FrameLayout(this)
         list = RecyclerView(this)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        list.clipToPadding = false
+        list.setPadding(0, dp(4), 0, dp(24))
+        list.layoutAnimation = android.view.animation.LayoutAnimationController(
+            android.view.animation.AnimationUtils.loadAnimation(this, android.R.anim.slide_in_left), 0.06f)
         body.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         emptyBox = LinearLayout(this)
@@ -1228,13 +1258,17 @@ class MainActivity : AppCompatActivity() {
             val root = LinearLayout(parent.context)
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(14), dp(7), dp(14), dp(7))
+            root.setPadding(dp(8), dp(8), dp(6), dp(8))
             root.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(12), dp(5), dp(12), dp(5)) }
+            root.background = GradientDrawable().apply {
+                setColor(0x99141B34.toInt()); cornerRadius = dp(18).toFloat(); setStroke(dp(1), 0x22FFFFFF) }
+            springy(root)
 
             val box = FrameLayout(parent.context)
             val bg = GradientDrawable()
             bg.setColor(Color.parseColor("#1C2547"))
-            bg.cornerRadius = dp(8).toFloat()
+            bg.cornerRadius = dp(12).toFloat()
             box.background = bg
             box.clipToOutline = true
             val thumb = ImageView(parent.context)
@@ -1257,7 +1291,11 @@ class MainActivity : AppCompatActivity() {
             val dlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
             dlp.setMargins(0, 0, dp(4), dp(4))
             box.addView(dur, dlp)
-            root.addView(box, LinearLayout.LayoutParams(dp(128), dp(72)))
+            val prog = View(parent.context)
+            prog.id = progId
+            prog.setBackgroundColor(ContextCompat.getColor(parent.context, R.color.accent))
+            box.addView(prog, FrameLayout.LayoutParams(0, dp(4), Gravity.BOTTOM or Gravity.START))
+            root.addView(box, LinearLayout.LayoutParams(dp(136), dp(80)))
 
             val col = LinearLayout(parent.context)
             col.orientation = LinearLayout.VERTICAL
@@ -1293,6 +1331,11 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(h: VH, position: Int) {
             val r = rows[position]
             val v = r.video
+            (h.thumb.parent as? FrameLayout)?.findViewById<View>(progId)?.let { p ->
+                val pos = if (v == null) 0L else prefs.getLong("pos_" + v.key, 0L)
+                val dur = v?.durationMs ?: 0L
+                p.layoutParams = p.layoutParams.apply { width = if (dur > 0L) (dp(136) * pos / dur).toInt().coerceIn(0, dp(136)) else 0 }
+            }
             if (v == null) {
                 h.thumb.setImageDrawable(null)
                 h.thumb.tag = null
