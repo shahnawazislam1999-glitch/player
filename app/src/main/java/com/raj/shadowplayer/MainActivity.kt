@@ -92,6 +92,67 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private val progId = View.generateViewId()
+    private val delId = View.generateViewId()
+
+    private fun brand(): CharSequence = android.text.SpannableString("Repeat&Repeat").apply {
+        setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF3B4E")), 6, 7, 0)
+        setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#2F7BFF")), 7, 13, 0)
+    }
+
+    private val askDelete = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == RESULT_OK) {
+            // Android 10 only grants access here, so the delete has to run again
+            if (android.os.Build.VERSION.SDK_INT == 29) pendingDelete?.let { removeFile(it) } else afterDelete()
+        }
+        pendingDelete = null
+    }
+    private var pendingDelete: VideoItem? = null
+
+    private fun deleteVideo(v: VideoItem) {
+        pendingDelete = v
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            // Android shows its own "delete this video?" box
+            try {
+                val pi = android.provider.MediaStore.createDeleteRequest(contentResolver, listOf(v.uri))
+                askDelete.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not delete this video", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Delete this video?").setMessage(v.name)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ -> removeFile(v) }.show()
+        }
+    }
+
+    private fun removeFile(v: VideoItem) {
+        try {
+            if (contentResolver.delete(v.uri, null, null) > 0) afterDelete()
+        } catch (e: SecurityException) {
+            val r = e as? android.app.RecoverableSecurityException
+            if (r != null) askDelete.launch(androidx.activity.result.IntentSenderRequest.Builder(r.userAction.actionIntent.intentSender).build())
+            else Toast.makeText(this, "Could not delete this video", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun afterDelete() {
+        Toast.makeText(this, "Video deleted", Toast.LENGTH_SHORT).show()
+        scan()
+    }
+
+    // full screen lobby: the status bar (time, battery) stays hidden; swipe down to peek
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+    }
 
     /** Small "press in, bounce back" feedback for anything tappable. */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -153,8 +214,8 @@ class MainActivity : AppCompatActivity() {
                 bg.setStroke(dp(1), ContextCompat.getColor(this, R.color.border))
             }
             c.background = bg
-            val fg = if (on) Color.parseColor("#1A1020") else ContextCompat.getColor(this, R.color.text)
-            (c.findViewWithTag<ImageView>("ic")).setColorFilter(if (i == 2 && !on) Color.parseColor("#FF5C7C") else fg)
+            val fg = if (on) Color.parseColor("#FFFFFF") else ContextCompat.getColor(this, R.color.text)
+            (c.findViewWithTag<ImageView>("ic")).setColorFilter(if (i == 2 && !on) Color.parseColor("#FF3B4E") else fg)
             (c.findViewWithTag<TextView>("tx")).setTextColor(fg)
         }
     }
@@ -173,29 +234,28 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.parseColor("#1B1740"), Color.parseColor("#0B1020"), Color.parseColor("#070A14")))
+            intArrayOf(Color.parseColor("#0E1B45"), Color.parseColor("#050813"), Color.parseColor("#03040A")))
 
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(dp(16), dp(8), dp(8), dp(8))
         titleView = TextView(this)
-        titleView.text = "ShadowPlayer"
+        titleView.text = brand()
         titleView.setTextColor(Color.WHITE)
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
         titleView.setTypeface(titleView.typeface, android.graphics.Typeface.BOLD)
         titleView.maxLines = 1
         titleView.ellipsize = TextUtils.TruncateAt.END
-        val logo = ImageView(this)
-        logo.setImageResource(R.drawable.app_logo)
-        bar.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
-        bar.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(iconBtn(R.drawable.ic_youtube, "Play a YouTube link") { showYoutubeDialog() }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        bar.addView(iconBtn(R.drawable.ic_search, "Search") { toggleSearch() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(titleView, 12, 22, 1, TypedValue.COMPLEX_UNIT_SP)
+        titleView.gravity = Gravity.CENTER_VERTICAL
+        bar.addView(titleView, LinearLayout.LayoutParams(0, dp(40), 1f))
+        bar.addView(iconBtn(R.drawable.ic_youtube, "Play a YouTube link") { showYoutubeDialog() }, LinearLayout.LayoutParams(dp(44), dp(48)))
+        bar.addView(iconBtn(R.drawable.ic_search, "Search") { toggleSearch() }, LinearLayout.LayoutParams(dp(44), dp(48)))
         foldersBtn = iconBtn(R.drawable.ic_folder, "Folders / all videos") { toggleFolders() }
-        bar.addView(foldersBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
-        bar.addView(iconBtn(R.drawable.ic_sort, "Sort") { showSortMenu(it) }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        bar.addView(iconBtn(R.drawable.ic_more_vert, "More") { showMoreMenu(it) }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        bar.addView(foldersBtn, LinearLayout.LayoutParams(dp(44), dp(48)))
+        bar.addView(iconBtn(R.drawable.ic_sort, "Sort") { showSortMenu(it) }, LinearLayout.LayoutParams(dp(44), dp(48)))
+        bar.addView(iconBtn(R.drawable.ic_more_vert, "More") { showMoreMenu(it) }, LinearLayout.LayoutParams(dp(44), dp(48)))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         searchBox = EditText(this)
@@ -238,14 +298,14 @@ class MainActivity : AppCompatActivity() {
         continueCard.orientation = LinearLayout.HORIZONTAL
         continueCard.gravity = Gravity.CENTER_VERTICAL
         continueCard.setPadding(dp(1), dp(1), dp(1), dp(1))
-        val cbg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.parseColor("#2A1F3D"), Color.parseColor("#1C2547")))
+        val cbg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.parseColor("#101E4A"), Color.parseColor("#121B36")))
         cbg.cornerRadius = dp(21).toFloat()
-        cbg.setStroke(dp(1), Color.parseColor("#5A3A4E"))
+        cbg.setStroke(dp(1), Color.parseColor("#2F7BFF"))
         continueCard.background = cbg
         continueCard.visibility = View.GONE
         val cbox = FrameLayout(this)
         val cthumbBg = GradientDrawable()
-        cthumbBg.setColor(Color.parseColor("#141B34"))
+        cthumbBg.setColor(Color.parseColor("#0C1226"))
         cthumbBg.cornerRadius = dp(20).toFloat()
         cbox.background = cthumbBg
         cbox.clipToOutline = true
@@ -262,7 +322,7 @@ class MainActivity : AppCompatActivity() {
         playDisc.background = pdBg
         val playIc = ImageView(this)
         playIc.setImageResource(R.drawable.ic_play)
-        playIc.setColorFilter(Color.parseColor("#1A1020"))
+        playIc.setColorFilter(Color.parseColor("#FFFFFF"))
         playDisc.addView(playIc, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
         cbox.addView(playDisc, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         continueCard.addView(cbox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
@@ -307,10 +367,10 @@ class MainActivity : AppCompatActivity() {
         ccardLp.setMargins(dp(14), dp(2), dp(14), dp(6))
         root.addView(continueCard, ccardLp)
         styleChips()
-        for (i in 2 until bar.childCount) {
+        for (i in 1 until bar.childCount) {
             bar.getChildAt(i).background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(0x14FFFFFF) }, dp(4))
-            bar.getChildAt(i).setPadding(dp(13), dp(13), dp(13), dp(13))
+            bar.getChildAt(i).setPadding(dp(11), dp(12), dp(11), dp(12))
             springy(bar.getChildAt(i))
         }
         chips.forEach { springy(it) }
@@ -411,7 +471,7 @@ class MainActivity : AppCompatActivity() {
     private fun ytThumb(id: String, discDp: Int): FrameLayout {
         val box = FrameLayout(this)
         val bg = GradientDrawable()
-        bg.setColor(Color.parseColor("#141B34"))
+        bg.setColor(Color.parseColor("#0C1226"))
         bg.cornerRadius = dp(10).toFloat()
         box.background = bg
         box.clipToOutline = true
@@ -433,7 +493,7 @@ class MainActivity : AppCompatActivity() {
         disc.background = dbg
         val pi = ImageView(this)
         pi.setImageResource(R.drawable.ic_play)
-        pi.setColorFilter(Color.parseColor("#1A1020"))
+        pi.setColorFilter(Color.parseColor("#FFFFFF"))
         disc.addView(pi, FrameLayout.LayoutParams(dp(discDp * 2 / 3), dp(discDp * 2 / 3), Gravity.CENTER))
         box.addView(disc, FrameLayout.LayoutParams(dp(discDp), dp(discDp), Gravity.CENTER))
         return box
@@ -477,7 +537,7 @@ class MainActivity : AppCompatActivity() {
         val surf = ContextCompat.getColor(act, R.color.surface)
         val surf2 = ContextCompat.getColor(act, R.color.surface2)
         val borderC = ContextCompat.getColor(act, R.color.border)
-        val pink = Color.parseColor("#FF5C7C")
+        val pink = Color.parseColor("#FF3B4E")
         val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -598,7 +658,7 @@ class MainActivity : AppCompatActivity() {
         dlBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         dlBtn.setTypeface(dlBtn.typeface, android.graphics.Typeface.BOLD)
         dlBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
-        dlBtn.setTextColor(Color.parseColor("#1A1020"))
+        dlBtn.setTextColor(Color.parseColor("#FFFFFF"))
         dlBtn.background = shape(accent, null, 14)
         val offBtn = TextView(act)
         offBtn.gravity = Gravity.CENTER
@@ -669,7 +729,7 @@ class MainActivity : AppCompatActivity() {
             for ((i, t) in tabViews.withIndex()) {
                 val on = i == tab
                 t.background = if (on) shape(accent, null, 20) else shape(surf2, borderC, 20)
-                val fg = if (on) Color.parseColor("#1A1020") else textC
+                val fg = if (on) Color.parseColor("#FFFFFF") else textC
                 (t.findViewWithTag<ImageView>("ic")).setColorFilter(if (i == 1 && !on) pink else fg)
                 (t.findViewWithTag<TextView>("tx")).setTextColor(fg)
             }
@@ -919,7 +979,7 @@ class MainActivity : AppCompatActivity() {
                 row.addView(txt, LinearLayout.LayoutParams(0, WRAP, 1f))
                 val bin = ImageView(act)
                 bin.setImageResource(R.drawable.ic_delete)
-                bin.setColorFilter(Color.parseColor("#FF5C7C"))
+                bin.setColorFilter(Color.parseColor("#FF3B4E"))
                 bin.setPadding(dp(10), dp(10), dp(10), dp(10))
                 bin.contentDescription = "Delete this offline video"
                 bin.setOnClickListener {
@@ -955,7 +1015,7 @@ class MainActivity : AppCompatActivity() {
                 g.setStroke(dp(1), borderC)
                 dlg.window?.setBackgroundDrawable(g)
             } catch (e: Exception) { }
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(Color.parseColor("#FF5C7C"))
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(Color.parseColor("#FF3B4E"))
             dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent)
             dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val n = Offline.list(act).size
@@ -1072,19 +1132,19 @@ class MainActivity : AppCompatActivity() {
         if (filterMode == 1) {
             val vs = src.filter { Library.lastPlayed(this, it.key) > 0L }.sortedByDescending { Library.lastPlayed(this, it.key) }
             for (v in vs) out.add(Row(null, 0, v))
-            titleView.text = "ShadowPlayer"
+            titleView.text = brand()
         } else if (filterMode == 2) {
             for (v in sorted(src.filter { favs.contains(it.key) })) out.add(Row(null, 0, v))
-            titleView.text = "ShadowPlayer"
+            titleView.text = brand()
         } else if (foldersMode && openFolder == null && q.isEmpty()) {
             val groups = src.groupBy { it.folder }
             for (e in groups.entries.sortedBy { it.key.lowercase() }) out.add(Row(e.key, e.value.size, null))
-            titleView.text = "ShadowPlayer"
+            titleView.text = brand()
         } else {
             val of = openFolder
             val vs = sorted(if (of != null && foldersMode) src.filter { it.folder == of } else src)
             for (v in vs) out.add(Row(null, 0, v))
-            titleView.text = if (of != null && foldersMode) of else "ShadowPlayer"
+            titleView.text = if (of != null && foldersMode) of else brand()
         }
         rows = out
         foldersBtn.alpha = if (foldersMode && filterMode == 0) 1f else 0.6f
@@ -1242,7 +1302,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindHeart(iv: ImageView, on: Boolean) {
         if (on) {
             iv.setImageResource(R.drawable.ic_heart_filled)
-            iv.setColorFilter(Color.parseColor("#FF5C7C"))
+            iv.setColorFilter(Color.parseColor("#FF3B4E"))
             iv.contentDescription = "Remove from favorites"
         } else {
             iv.setImageResource(R.drawable.ic_heart)
@@ -1262,12 +1322,12 @@ class MainActivity : AppCompatActivity() {
             root.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(dp(12), dp(5), dp(12), dp(5)) }
             root.background = GradientDrawable().apply {
-                setColor(0x99141B34.toInt()); cornerRadius = dp(18).toFloat(); setStroke(dp(1), 0x22FFFFFF) }
+                setColor(0x990C1226.toInt()); cornerRadius = dp(18).toFloat(); setStroke(dp(1), 0x22FFFFFF) }
             springy(root)
 
             val box = FrameLayout(parent.context)
             val bg = GradientDrawable()
-            bg.setColor(Color.parseColor("#1C2547"))
+            bg.setColor(Color.parseColor("#121B36"))
             bg.cornerRadius = dp(12).toFloat()
             box.background = bg
             box.clipToOutline = true
@@ -1325,6 +1385,14 @@ class MainActivity : AppCompatActivity() {
             val hlp = LinearLayout.LayoutParams(dp(46), dp(46))
             hlp.setMargins(dp(4), 0, 0, 0)
             root.addView(heart, hlp)
+            val del = ImageView(parent.context)
+            del.id = delId
+            del.setImageResource(R.drawable.ic_delete)
+            del.setColorFilter(Color.parseColor("#FF3B4E"))
+            del.contentDescription = "Delete video"
+            del.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            del.setPadding(dp(10), dp(10), dp(10), dp(10))
+            root.addView(del, LinearLayout.LayoutParams(dp(42), dp(46)))
             return VH(root, thumb, glyph, dur, title, meta, heart)
         }
 
@@ -1335,6 +1403,10 @@ class MainActivity : AppCompatActivity() {
                 val pos = if (v == null) 0L else prefs.getLong("pos_" + v.key, 0L)
                 val dur = v?.durationMs ?: 0L
                 p.layoutParams = p.layoutParams.apply { width = if (dur > 0L) (dp(136) * pos / dur).toInt().coerceIn(0, dp(136)) else 0 }
+            }
+            (h.thumb.parent as? View)?.let { (it.parent as? View)?.findViewById<View>(delId) }?.let { del ->
+                del.visibility = if (v == null) View.GONE else View.VISIBLE
+                del.setOnClickListener { if (v != null) deleteVideo(v) }
             }
             if (v == null) {
                 h.thumb.setImageDrawable(null)

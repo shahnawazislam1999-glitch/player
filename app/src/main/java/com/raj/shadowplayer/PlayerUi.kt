@@ -155,6 +155,7 @@ class PlayerUi(
     private val fsTop = LinearLayout(act)
     private val fsTitle = android.widget.TextView(act)
     private val fsList = ImageView(act)
+    private val fsArrow = ImageView(act)
     private val fsBookmark = ImageView(act)
     private val fsAudio = ImageView(act)
     private val fsRepeatWrap = FrameLayout(act)
@@ -459,6 +460,23 @@ class PlayerUi(
         val stripLp = FrameLayout.LayoutParams(itemPx * FS_STRIP_VISIBLE, itemPx, Gravity.TOP or Gravity.START)
         stripLp.setMargins(dp(8), dp(58), 0, 0)
         panel.addView(fsStrip, stripLp)
+
+        // ">" shows that the strip slides; it turns around at the end
+        fsArrow.setImageResource(R.drawable.ic_chevron)
+        fsArrow.contentDescription = "More buttons"
+        fsArrow.scaleType = ImageView.ScaleType.CENTER
+        fsArrow.background = android.graphics.drawable.InsetDrawable(circleBg(), dp(8))
+        fsArrow.visibility = View.GONE
+        fsArrow.setOnClickListener {
+            if (fsStrip.canScrollHorizontally(1)) fsStrip.smoothScrollBy(itemPx * 3, 0) else fsStrip.smoothScrollTo(0, 0)
+        }
+        springy(fsArrow)
+        fsStrip.setOnScrollChangeListener { _, _, _, _, _ ->
+            fsArrow.animate().rotation(if (fsStrip.canScrollHorizontally(1)) 0f else 180f).setDuration(180).start()
+        }
+        val arrowLp = FrameLayout.LayoutParams(itemPx, itemPx, Gravity.TOP or Gravity.START)
+        arrowLp.setMargins(dp(8) + itemPx * FS_STRIP_VISIBLE, dp(58), 0, 0)
+        panel.addView(fsArrow, arrowLp)
 
         // top bar: back, video name, all videos, more
         fsTop.gravity = Gravity.CENTER_VERTICAL
@@ -986,19 +1004,19 @@ class PlayerUi(
             val row = android.widget.TextView(owner)
             val on = i == Playlist.index
             row.text = (if (on) "\u25B6  " else "") + v.name + "\n" + fmtDuration(v.durationMs)
-            row.setTextColor(if (on) Color.parseColor("#FF8A4C") else Color.WHITE)
+            row.setTextColor(if (on) Color.parseColor("#FF3B4E") else Color.WHITE)
             row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             row.setPadding(dp(14), dp(12), dp(14), dp(12))
             row.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor(if (on) "#33FF8A4C" else "#141B34"))
+                setColor(Color.parseColor(if (on) "#33FF3B4E" else "#0C1226"))
             }
             row.setOnClickListener { dlg.dismiss(); if (!on) requestVideo(i - Playlist.index) }
             if (on) current = row
             col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
         val scroll = android.widget.ScrollView(owner)
-        scroll.setBackgroundColor(Color.parseColor("#F20B1020"))
+        scroll.setBackgroundColor(Color.parseColor("#F2050813"))
         scroll.addView(col)
         dlg.setContentView(scroll)
         dlg.show()
@@ -1364,6 +1382,7 @@ class PlayerUi(
         tapLayer.visibility = if (fullscreen) View.VISIBLE else View.GONE
         fade(fsStrip, show)
         fade(fsTop, show)
+        fade(fsArrow, show)
         fade(fsMore, show)
         fade(seekBar, show)
         // the faint speaker chip is only for the normal (not full screen) player; full screen has the audio button in the strip
@@ -2142,7 +2161,7 @@ class PlayerUi(
         val eff = if (flagCustomRepeat > 0) flagCustomRepeat else flagGlobalRepeat
         if (eff > 0) {
             fsRepeatBadge.text = eff.toString()
-            fsRepeatBadge.setTextColor(if (flagCustomRepeat > 0) Color.parseColor("#FF8A4C") else Color.WHITE)
+            fsRepeatBadge.setTextColor(if (flagCustomRepeat > 0) Color.parseColor("#FF3B4E") else Color.WHITE)
             fsRepeatBadge.visibility = View.VISIBLE
         } else {
             fsRepeatBadge.visibility = View.GONE
@@ -2162,7 +2181,7 @@ class PlayerUi(
             fsSubsToggle.clearColorFilter()
         } else {
             fsSubsToggle.alpha = 0.95f
-            fsSubsToggle.setColorFilter(Color.parseColor("#FF8A4C"))
+            fsSubsToggle.setColorFilter(Color.parseColor("#FF3B4E"))
         }
         // subtitle-only mode: lit (yellow) while the video is hidden
         if (textOnly) {
@@ -2176,7 +2195,7 @@ class PlayerUi(
         fsOrient.setImageResource(if (fsPortrait) R.drawable.ic_orient_portrait else R.drawable.ic_orient_landscape)
         if (fsPortrait) {
             fsOrient.alpha = 0.95f
-            fsOrient.setColorFilter(Color.parseColor("#FF8A4C"))
+            fsOrient.setColorFilter(Color.parseColor("#FF3B4E"))
         } else {
             fsOrient.alpha = 0.9f
             fsOrient.clearColorFilter()
@@ -2507,7 +2526,7 @@ class PlayerUi(
     private fun updateUnlinkUi() {
         if (unlinked) {
             fsUnlink.alpha = 0.95f
-            fsUnlink.setColorFilter(Color.parseColor("#FF8A4C"))
+            fsUnlink.setColorFilter(Color.parseColor("#FF3B4E"))
             fsUnlink.contentDescription = "Film plays normally (tap to link subtitles again)"
         } else {
             fsUnlink.alpha = 0.9f
