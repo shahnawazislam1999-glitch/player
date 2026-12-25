@@ -24,7 +24,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.HorizontalScrollView
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -38,14 +37,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.Executors
 
 /** The library: scans the phone for videos (all formats Android knows), lists them, opens the player. */
 class MainActivity : AppCompatActivity() {
-
-    private class Row(val folder: String?, val count: Int, val video: VideoItem?)
 
     private val pool = Executors.newFixedThreadPool(3)
     private val thumbs = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8L).toInt().coerceAtLeast(1024 * 1024)) {
@@ -54,7 +51,6 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("shadowplayer", Context.MODE_PRIVATE) }
 
     private var all: List<VideoItem> = emptyList()
-    private var rows: List<Row> = emptyList()
     private var openFolder: String? = null
     private var foldersMode = false
     private var query = ""
@@ -70,13 +66,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var emptyText: TextView
     private lateinit var emptyBtn: Button
     private lateinit var foldersBtn: ImageView
-    private lateinit var continueCard: LinearLayout
-    private lateinit var contThumb: ImageView
-    private lateinit var contTitle: TextView
-    private lateinit var contMeta: TextView
-    private lateinit var contProgress: ProgressBar
     private val chips = ArrayList<LinearLayout>()
-    private val adapter = Adapter()
+    private var columns = 2
+    private val adapter: LobbyAdapter = LobbyAdapter(object : LobbyAdapter.Host {
+        override fun isFavorite(v: VideoItem) = favs.contains(v.key)
+        override fun toggleFavorite(v: VideoItem) = flipFavorite(v)
+        override fun watched(v: VideoItem) = Library.watched(this@MainActivity, v.key, v.durationMs)
+        override fun positionMs(v: VideoItem) = prefs.getLong("pos_" + v.key, 0L)
+        override fun loadThumb(v: VideoItem, iv: ImageView, width: Int, height: Int) = this@MainActivity.loadThumb(v, iv, width, height)
+        override fun play(v: VideoItem, from: List<VideoItem>?) = playSingle(v, from)
+        override fun openFolder(name: String) { openFolder = name; rebuild(); list.scrollToPosition(0) }
+        override fun menu(v: VideoItem, anchor: View) = showVideoMenu(v, anchor)
+    })
 
     private val askNotifDl = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
@@ -90,9 +91,6 @@ class MainActivity : AppCompatActivity() {
     private fun hasPerm(): Boolean = neededPerms().all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-
-    private val progId = View.generateViewId()
-    private val delId = View.generateViewId()
 
     private fun brand(): CharSequence = android.text.SpannableString("Repeat&Repeat").apply {
         setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF3B4E")), 6, 7, 0)
@@ -224,6 +222,7 @@ class MainActivity : AppCompatActivity() {
         filterMode = mode
         openFolder = null
         rebuild()
+        list.scrollToPosition(0)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -293,79 +292,6 @@ class MainActivity : AppCompatActivity() {
         chipScroll.addView(chipRow)
         root.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // "Continue watching" card: one tap resumes the last video
-        continueCard = LinearLayout(this)
-        continueCard.orientation = LinearLayout.HORIZONTAL
-        continueCard.gravity = Gravity.CENTER_VERTICAL
-        continueCard.setPadding(dp(1), dp(1), dp(1), dp(1))
-        val cbg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.parseColor("#101E4A"), Color.parseColor("#121B36")))
-        cbg.cornerRadius = dp(21).toFloat()
-        cbg.setStroke(dp(1), Color.parseColor("#2F7BFF"))
-        continueCard.background = cbg
-        continueCard.visibility = View.GONE
-        val cbox = FrameLayout(this)
-        val cthumbBg = GradientDrawable()
-        cthumbBg.setColor(Color.parseColor("#0C1226"))
-        cthumbBg.cornerRadius = dp(20).toFloat()
-        cbox.background = cthumbBg
-        cbox.clipToOutline = true
-        contThumb = ImageView(this)
-        contThumb.scaleType = ImageView.ScaleType.CENTER_CROP
-        cbox.addView(contThumb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val scrim = View(this)
-        scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x22000000, 0x55000000, 0xF2000000.toInt()))
-        cbox.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val playDisc = FrameLayout(this)
-        val pdBg = GradientDrawable()
-        pdBg.shape = GradientDrawable.OVAL
-        pdBg.setColor(ContextCompat.getColor(this, R.color.accent))
-        playDisc.background = pdBg
-        val playIc = ImageView(this)
-        playIc.setImageResource(R.drawable.ic_play)
-        playIc.setColorFilter(Color.parseColor("#FFFFFF"))
-        playDisc.addView(playIc, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-        cbox.addView(playDisc, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
-        continueCard.addView(cbox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
-        val ccol = LinearLayout(this)
-        ccol.orientation = LinearLayout.VERTICAL
-        val cLabel = TextView(this)
-        cLabel.text = "Continue watching"
-        cLabel.setTextColor(ContextCompat.getColor(this, R.color.accent))
-        cLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-        cLabel.setTypeface(cLabel.typeface, android.graphics.Typeface.BOLD)
-        cLabel.letterSpacing = 0f
-        contTitle = TextView(this)
-        contTitle.setTextColor(Color.WHITE)
-        contTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        contTitle.maxLines = 1
-        contTitle.ellipsize = TextUtils.TruncateAt.END
-        contTitle.setPadding(0, dp(2), 0, 0)
-        contProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-        contProgress.max = 1000
-        contProgress.progressDrawable = run {
-            val track = GradientDrawable().also { it.setColor(Color.argb(60, 255, 255, 255)); it.cornerRadius = dp(2).toFloat() }
-            val fill = GradientDrawable().also { it.setColor(ContextCompat.getColor(this, R.color.accent)); it.cornerRadius = dp(2).toFloat() }
-            android.graphics.drawable.LayerDrawable(arrayOf(track, android.graphics.drawable.ClipDrawable(fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL))).also {
-                it.setId(0, android.R.id.background)
-                it.setId(1, android.R.id.progress)
-            }
-        }
-        contMeta = TextView(this)
-        contMeta.setTextColor(Color.argb(190, 255, 255, 255))
-        contMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        contMeta.maxLines = 1
-        contMeta.setPadding(0, dp(4), 0, 0)
-        ccol.addView(cLabel)
-        ccol.addView(contTitle)
-        val plp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4))
-        plp.setMargins(0, dp(6), 0, 0)
-        ccol.addView(contProgress, plp)
-        ccol.addView(contMeta)
-        ccol.setPadding(dp(16), 0, dp(16), dp(12))
-        cbox.addView(ccol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        val ccardLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        ccardLp.setMargins(dp(14), dp(2), dp(14), dp(6))
-        root.addView(continueCard, ccardLp)
         styleChips()
         for (i in 1 until bar.childCount) {
             bar.getChildAt(i).background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
@@ -374,16 +300,19 @@ class MainActivity : AppCompatActivity() {
             springy(bar.getChildAt(i))
         }
         chips.forEach { springy(it) }
-        springy(continueCard)
 
         val body = FrameLayout(this)
         list = RecyclerView(this)
-        list.layoutManager = LinearLayoutManager(this)
+        // as many poster columns as fit: 2 on a phone, more on a tablet
+        columns = (resources.configuration.screenWidthDp / 180).coerceIn(2, 5)
+        val grid = GridLayoutManager(this, columns)
+        grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int = adapter.spanOf(position, columns)
+        }
+        list.layoutManager = grid
         list.adapter = adapter
         list.clipToPadding = false
-        list.setPadding(0, dp(4), 0, dp(24))
-        list.layoutAnimation = android.view.animation.LayoutAnimationController(
-            android.view.animation.AnimationUtils.loadAnimation(this, android.R.anim.slide_in_left), 0.06f)
+        list.setPadding(dp(8), dp(4), dp(8), dp(24))
         body.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         emptyBox = LinearLayout(this)
@@ -1053,7 +982,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (hasPerm() && all.isNotEmpty() && !scanning) scan()   // picks up new videos and refreshes "resume" times
-        if (all.isNotEmpty()) rebuild()                           // refreshes the Continue card / Recent order right away
+        if (all.isNotEmpty()) rebuild()                           // refreshes the rows and progress bars right away
     }
 
     override fun onDestroy() {
@@ -1137,28 +1066,39 @@ class MainActivity : AppCompatActivity() {
         val q = query.trim().lowercase()
         favs = Library.favorites(this)
         val src = all.filter { q.isEmpty() || it.name.lowercase().contains(q) }
-        val out = ArrayList<Row>()
+        val out = ArrayList<LobbyItem>()
+        fun grid(videos: List<VideoItem>) { for (v in videos) out.add(LobbyItem.Card(v)) }
+        titleView.text = brand()
         if (filterMode == 1) {
-            val vs = src.filter { Library.lastPlayed(this, it.key) > 0L }.sortedByDescending { Library.lastPlayed(this, it.key) }
-            for (v in vs) out.add(Row(null, 0, v))
-            titleView.text = brand()
+            grid(recent(src))
         } else if (filterMode == 2) {
-            for (v in sorted(src.filter { favs.contains(it.key) })) out.add(Row(null, 0, v))
-            titleView.text = brand()
+            grid(sorted(src.filter { favs.contains(it.key) }))
         } else if (foldersMode && openFolder == null && q.isEmpty()) {
             val groups = src.groupBy { it.folder }
-            for (e in groups.entries.sortedBy { it.key.lowercase() }) out.add(Row(e.key, e.value.size, null))
-            titleView.text = brand()
+            for (e in groups.entries.sortedBy { it.key.lowercase() }) out.add(LobbyItem.Folder(e.key, e.value.size))
+        } else if (foldersMode && openFolder != null) {
+            titleView.text = openFolder
+            grid(sorted(src.filter { it.folder == openFolder }))
+        } else if (q.isNotEmpty()) {
+            grid(sorted(src))
         } else {
-            val of = openFolder
-            val vs = sorted(if (of != null && foldersMode) src.filter { it.folder == of } else src)
-            for (v in vs) out.add(Row(null, 0, v))
-            titleView.text = if (of != null && foldersMode) of else brand()
+            // the Netflix style home: last video big, then the rows, then everything as a grid
+            val recents = recent(src)
+            recents.firstOrNull()?.let { out.add(LobbyItem.Hero(it)) }
+            val older = recents.drop(1).take(20)
+            if (older.isNotEmpty()) out.add(LobbyItem.Shelf("Recently watched", older, true))
+            val often = src.map { it to Library.playCount(this, it.key) }.filter { it.second >= 2 }
+                .sortedByDescending { it.second }.take(20).map { it.first }
+            if (often.isNotEmpty()) out.add(LobbyItem.Shelf("Watched often", often, false))
+            val liked = sorted(src.filter { favs.contains(it.key) })
+            if (liked.isNotEmpty()) out.add(LobbyItem.Shelf("My favorites", liked, false))
+            if (src.isNotEmpty()) out.add(LobbyItem.Header("All videos"))
+            grid(sorted(src))
         }
-        rows = out
+        adapter.saveShelves(list)
+        adapter.items = out
         foldersBtn.alpha = if (foldersMode && filterMode == 0) 1f else 0.6f
         styleChips()
-        updateContinueCard(q)
         adapter.notifyDataSetChanged()
         if (out.isEmpty()) {
             if (!hasPerm()) showEmpty("File access is needed to list your videos.", true)
@@ -1166,49 +1106,46 @@ class MainActivity : AppCompatActivity() {
             else if (q.isNotEmpty()) showEmpty("Nothing matches your search.", false)
             else if (filterMode == 1) showEmpty("Nothing played yet.\nVideos you watch show up here.", false)
             else if (filterMode == 2) showEmpty("No favorites yet.\nTap the heart on any video to add it.", false)
-            else showEmpty("Nothing matches your search.", false)
+            else showEmpty("Nothing to show.", false)
         } else {
             emptyBox.visibility = View.GONE
             list.visibility = View.VISIBLE
         }
     }
 
-    /** Shows the most recently played video as a one-tap "Continue watching" card (All tab, no search). */
-    private fun updateContinueCard(q: String) {
-        var last: VideoItem? = null
-        var lastAt = 0L
-        if (filterMode == 0 && q.isEmpty()) {
-            for (v in all) {
-                val t = Library.lastPlayed(this, v.key)
-                if (t > lastAt) { lastAt = t; last = v }
-            }
-        }
-        val v = last
-        if (v == null) {
-            continueCard.visibility = View.GONE
-            return
-        }
-        continueCard.visibility = View.VISIBLE
-        contTitle.text = v.name
-        val pos = prefs.getLong("pos_" + v.key, 0L)
-        if (v.durationMs > 0L && pos > 5000L) {
-            contProgress.visibility = View.VISIBLE
-            contProgress.progress = ((pos * 1000L) / v.durationMs).toInt().coerceIn(0, 1000)
-            contMeta.text = "Resume at " + fmtDuration(pos) + "  \u2022  " + fmtDuration((v.durationMs - pos).coerceAtLeast(0L)) + " left"
-        } else {
-            contProgress.visibility = View.INVISIBLE
-            contMeta.text = if (v.durationMs > 0L) "Play again  \u2022  " + fmtDuration(v.durationMs) else "Play again"
-        }
-        loadThumb(v, contThumb)
-        continueCard.setOnClickListener { playSingle(v) }
+    private fun recent(src: List<VideoItem>): List<VideoItem> =
+        src.map { it to Library.lastPlayed(this, it.key) }.filter { it.second > 0L }.sortedByDescending { it.second }.map { it.first }
+
+    /** Plays [item]; next / previous follow [from], or the whole library when it was tapped in a row. */
+    private fun playSingle(item: VideoItem, from: List<VideoItem>?) {
+        val vids = ArrayList<VideoItem>(from ?: sorted(all))
+        Playlist.items = vids
+        Playlist.index = vids.indexOfFirst { it.key == item.key }.coerceAtLeast(0)
+        startActivity(Intent(this, PlayerActivity::class.java))
     }
 
-    /** Plays [item] with the whole library as its next/previous list. */
-    private fun playSingle(item: VideoItem) {
-        val vids = ArrayList<VideoItem>(sorted(all))
-        Playlist.items = vids
-        Playlist.index = vids.indexOf(item).coerceAtLeast(0)
-        startActivity(Intent(this, PlayerActivity::class.java))
+    private fun flipFavorite(v: VideoItem) {
+        val now = Library.toggleFavorite(this, v.key)
+        rebuild()
+        Toast.makeText(this, if (now) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showVideoMenu(v: VideoItem, anchor: View) {
+        val m = PopupMenu(this, anchor)
+        m.menu.add(0, 0, 0, "Play")
+        m.menu.add(0, 1, 1, if (favs.contains(v.key)) "Remove from favorites" else "Add to favorites")
+        if (Library.lastPlayed(this, v.key) > 0L) m.menu.add(0, 2, 2, "Remove from recently watched")
+        m.menu.add(0, 3, 3, "Delete video")
+        m.setOnMenuItemClickListener {
+            when (it.itemId) {
+                0 -> playSingle(v, null)
+                1 -> flipFavorite(v)
+                2 -> { Library.forget(this, v.key); rebuild() }
+                3 -> deleteVideo(v)
+            }
+            true
+        }
+        m.show()
     }
 
     private fun toggleSearch() {
@@ -1261,19 +1198,12 @@ class MainActivity : AppCompatActivity() {
         m.show()
     }
 
-    private fun openVideo(item: VideoItem) {
-        val vids = ArrayList<VideoItem>()
-        for (r in rows) r.video?.let { vids.add(it) }
-        Playlist.items = vids
-        Playlist.index = vids.indexOf(item).coerceAtLeast(0)
-        startActivity(Intent(this, PlayerActivity::class.java))
-    }
-
     // ------------------------------------------------------------------ thumbnails
 
-    private fun loadThumb(item: VideoItem, iv: ImageView) {
-        iv.tag = item.key
-        val cached = thumbs.get(item.key)
+    private fun loadThumb(item: VideoItem, iv: ImageView, width: Int, height: Int) {
+        val key = item.key + "@" + width
+        iv.tag = key
+        val cached = thumbs.get(key)
         if (cached != null) {
             iv.setImageBitmap(cached)
             return
@@ -1282,175 +1212,17 @@ class MainActivity : AppCompatActivity() {
         try {
             pool.execute {
                 val bmp: Bitmap? = try {
-                    contentResolver.loadThumbnail(item.uri, Size(320, 180), null)
+                    contentResolver.loadThumbnail(item.uri, Size(width, height), null)
                 } catch (e: Exception) {
                     null
                 }
                 if (bmp != null) {
-                    thumbs.put(item.key, bmp)
-                    runOnUiThread { if (iv.tag == item.key) iv.setImageBitmap(bmp) }
+                    thumbs.put(key, bmp)
+                    runOnUiThread { if (iv.tag == key) iv.setImageBitmap(bmp) }
                 }
             }
         } catch (e: Exception) {
             // pool is shut down while leaving
-        }
-    }
-
-    // ------------------------------------------------------------------ adapter
-
-    private inner class VH(
-        val root: LinearLayout,
-        val thumb: ImageView,
-        val glyph: TextView,
-        val duration: TextView,
-        val title: TextView,
-        val meta: TextView,
-        val heart: ImageView
-    ) : RecyclerView.ViewHolder(root)
-
-    private fun bindHeart(iv: ImageView, on: Boolean) {
-        if (on) {
-            iv.setImageResource(R.drawable.ic_heart_filled)
-            iv.setColorFilter(Color.parseColor("#FF3B4E"))
-            iv.contentDescription = "Remove from favorites"
-        } else {
-            iv.setImageResource(R.drawable.ic_heart)
-            iv.setColorFilter(Color.argb(170, 255, 255, 255))
-            iv.contentDescription = "Add to favorites"
-        }
-    }
-
-    private inner class Adapter : RecyclerView.Adapter<VH>() {
-        override fun getItemCount(): Int = rows.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val root = LinearLayout(parent.context)
-            root.orientation = LinearLayout.HORIZONTAL
-            root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(8), dp(8), dp(6), dp(8))
-            root.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(dp(12), dp(5), dp(12), dp(5)) }
-            root.background = GradientDrawable().apply {
-                setColor(0x990C1226.toInt()); cornerRadius = dp(18).toFloat(); setStroke(dp(1), 0x22FFFFFF) }
-            springy(root)
-
-            val box = FrameLayout(parent.context)
-            val bg = GradientDrawable()
-            bg.setColor(Color.parseColor("#121B36"))
-            bg.cornerRadius = dp(12).toFloat()
-            box.background = bg
-            box.clipToOutline = true
-            val thumb = ImageView(parent.context)
-            thumb.scaleType = ImageView.ScaleType.CENTER_CROP
-            box.addView(thumb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            val glyph = TextView(parent.context)
-            glyph.text = "\uD83D\uDCC1"
-            glyph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-            glyph.gravity = Gravity.CENTER
-            glyph.visibility = View.GONE
-            box.addView(glyph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            val dur = TextView(parent.context)
-            dur.setTextColor(Color.WHITE)
-            dur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            dur.setPadding(dp(5), dp(1), dp(5), dp(1))
-            val dbg = GradientDrawable()
-            dbg.setColor(Color.argb(170, 0, 0, 0))
-            dbg.cornerRadius = dp(4).toFloat()
-            dur.background = dbg
-            val dlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
-            dlp.setMargins(0, 0, dp(4), dp(4))
-            box.addView(dur, dlp)
-            val prog = View(parent.context)
-            prog.id = progId
-            prog.setBackgroundColor(ContextCompat.getColor(parent.context, R.color.accent))
-            box.addView(prog, FrameLayout.LayoutParams(0, dp(4), Gravity.BOTTOM or Gravity.START))
-            root.addView(box, LinearLayout.LayoutParams(dp(136), dp(80)))
-
-            val col = LinearLayout(parent.context)
-            col.orientation = LinearLayout.VERTICAL
-            val title = TextView(parent.context)
-            title.setTextColor(Color.WHITE)
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            title.maxLines = 2
-            title.ellipsize = TextUtils.TruncateAt.END
-            val meta = TextView(parent.context)
-            meta.setTextColor(Color.argb(170, 255, 255, 255))
-            meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            meta.maxLines = 1
-            meta.ellipsize = TextUtils.TruncateAt.END
-            meta.setPadding(0, dp(3), 0, 0)
-            col.addView(title)
-            col.addView(meta)
-            val clp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            clp.setMargins(dp(12), 0, 0, 0)
-            root.addView(col, clp)
-
-            val heart = ImageView(parent.context)
-            heart.scaleType = ImageView.ScaleType.CENTER_INSIDE
-            heart.setPadding(dp(11), dp(11), dp(11), dp(11))
-            val ta = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackgroundBorderless))
-            heart.background = ta.getDrawable(0)
-            ta.recycle()
-            val hlp = LinearLayout.LayoutParams(dp(46), dp(46))
-            hlp.setMargins(dp(4), 0, 0, 0)
-            root.addView(heart, hlp)
-            val del = ImageView(parent.context)
-            del.id = delId
-            del.setImageResource(R.drawable.ic_delete)
-            del.setColorFilter(Color.parseColor("#FF3B4E"))
-            del.contentDescription = "Delete video"
-            del.scaleType = ImageView.ScaleType.CENTER_INSIDE
-            del.setPadding(dp(10), dp(10), dp(10), dp(10))
-            root.addView(del, LinearLayout.LayoutParams(dp(42), dp(46)))
-            return VH(root, thumb, glyph, dur, title, meta, heart)
-        }
-
-        override fun onBindViewHolder(h: VH, position: Int) {
-            val r = rows[position]
-            val v = r.video
-            (h.thumb.parent as? FrameLayout)?.findViewById<View>(progId)?.let { p ->
-                val pos = if (v == null) 0L else prefs.getLong("pos_" + v.key, 0L)
-                val dur = v?.durationMs ?: 0L
-                p.layoutParams = p.layoutParams.apply { width = if (dur > 0L) (dp(136) * pos / dur).toInt().coerceIn(0, dp(136)) else 0 }
-            }
-            (h.thumb.parent as? View)?.let { (it.parent as? View)?.findViewById<View>(delId) }?.let { del ->
-                del.visibility = if (v == null) View.GONE else View.VISIBLE
-                del.setOnClickListener { if (v != null) deleteVideo(v) }
-            }
-            if (v == null) {
-                h.thumb.setImageDrawable(null)
-                h.thumb.tag = null
-                h.glyph.visibility = View.VISIBLE
-                h.heart.visibility = View.GONE
-                h.duration.visibility = View.GONE
-                h.title.text = r.folder ?: ""
-                h.meta.text = r.count.toString() + (if (r.count == 1) " video" else " videos")
-                h.root.setOnClickListener {
-                    openFolder = r.folder
-                    rebuild()
-                }
-            } else {
-                h.glyph.visibility = View.GONE
-                h.heart.visibility = View.VISIBLE
-                bindHeart(h.heart, favs.contains(v.key))
-                h.heart.setOnClickListener {
-                    val now = Library.toggleFavorite(this@MainActivity, v.key)
-                    favs = Library.favorites(this@MainActivity)
-                    bindHeart(h.heart, now)
-                    if (filterMode == 2 && !now) rebuild()
-                }
-                h.duration.visibility = if (v.durationMs > 0L) View.VISIBLE else View.GONE
-                h.duration.text = fmtDuration(v.durationMs)
-                h.title.text = v.name
-                val resume = prefs.getLong("pos_" + v.key, 0L)
-                val sb = StringBuilder()
-                sb.append(fmtSize(v.size))
-                if (!(foldersMode && openFolder != null && filterMode == 0)) sb.append("  \u2022  ").append(v.folder)
-                if (resume > 5000L) sb.append("  \u2022  \u25B6 ").append(fmtDuration(resume))
-                h.meta.text = sb.toString()
-                loadThumb(v, h.thumb)
-                h.root.setOnClickListener { openVideo(v) }
-            }
         }
     }
 }

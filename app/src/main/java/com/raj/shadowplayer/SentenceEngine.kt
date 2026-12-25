@@ -520,6 +520,33 @@ class SentenceEngine(
 
     // ------------------------------------------------------------------ commands from the buttons and gestures
 
+    /** Where playback was before a pen press. */
+    class Spot(val sentence: Int, val positionMs: Long)
+
+    fun spot(): Spot? = player()?.let { Spot(sentenceIndex, it.currentPosition) }
+
+    /** The subtitle before [s] (used by the pen's double press, which first moved forward). */
+    fun prevFrom(s: Spot) {
+        val p = player() ?: return
+        if (!hasSubs) {
+            p.seekTo((s.positionMs - 10_000L).coerceAtLeast(0L))
+        } else if (free) {
+            val t = matchTime(s.positionMs / 1000.0)
+            var cur = -1
+            for (i in subs.indices) if (subs[i].start <= t + 0.05) cur = i
+            // inside a subtitle: the one before it; in a silent gap: the one that just ended
+            var q = if (cur >= 0 && t < subs[cur].end) cur - 1 else cur
+            while (q >= 0 && !isPlayable(q)) q--
+            if (q >= 0) seekToSub(q) else p.seekTo(s.positionMs)
+            freeIdx = -2
+        } else {
+            var q = s.sentence - 1
+            while (q >= 0 && !isPlayable(q)) q--
+            if (q >= 0) jumpTo(q, uiPlaying) else jumpTo(s.sentence, uiPlaying)
+        }
+        publishLater()
+    }
+
     fun cmd(op: String) {
         val p = player() ?: return
         if (!hasSubs) {

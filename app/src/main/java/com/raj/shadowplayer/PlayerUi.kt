@@ -106,6 +106,7 @@ private const val FS_ITEM_DP = 46
 private const val FS_ADJUST_SPAN = 0.85f
 /** Extra loudness in milli-decibels (800 = +8 dB). */
 private const val BOOST_MB = 800
+private const val DOUBLE_PRESS_MS = 400L
 
 
 /**
@@ -2744,12 +2745,31 @@ class PlayerUi(
         engine.cmd(op)
     }
 
+    private var downAt = 0L
+    private var downOrigin: SentenceEngine.Spot? = null
+
+    /** Pen DOWN button: one press = next subtitle at once, a quick second press = the subtitle before where you were. */
+    private fun penDown() {
+        val now = android.os.SystemClock.uptimeMillis()
+        val origin = downOrigin
+        if (origin != null && now - downAt <= DOUBLE_PRESS_MS) {
+            downOrigin = null
+            engine.prevFrom(origin)
+        } else {
+            downAt = now
+            downOrigin = engine.spot()
+            penStep("next")
+        }
+    }
+
     /** Hardware keys of the smart pen / page turner. Returns true when the key was used. */
     fun handlePenKey(keyCode: Int): Boolean {
         if (released || !hasMedia) return false
         when (keyCode) {
-            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> penStep("next")
-            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> penStep("prev")
+            KeyEvent.KEYCODE_PAGE_DOWN -> penDown()
+            KeyEvent.KEYCODE_PAGE_UP -> penStep("toggle")
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> penStep("next")
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> penStep("prev")
             else -> return false
         }
         return true
@@ -2923,6 +2943,9 @@ class PlayerUi(
         val st = p.playbackState
         if (st == Player.STATE_IDLE) return
         d.positionMs = if (st == Player.STATE_ENDED) 0L else p.currentPosition.coerceAtLeast(0L)
+        // for the lobby's "how much watched" bar (a finished video shows a full bar)
+        if (st == Player.STATE_ENDED) Library.setWatched(act, d.key, 1f)
+        else if (p.duration > 0L) Library.setWatched(act, d.key, p.currentPosition.toFloat() / p.duration)
     }
 
     private val posSaver = object : Runnable {

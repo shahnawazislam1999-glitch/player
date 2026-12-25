@@ -5,6 +5,8 @@ No web page, no uploads: open the app, allow file access, pick a video.
 
 ## Use
 - Videos are scanned automatically (All / Folders, search, sort).
+- Home screen: the last video large, then Recently watched, Watched often (opened twice or more), My favorites (each scrolls sideways) and a poster grid of all videos with duration and watched bar. Tap the heart, or the three dots / long press for more options.
+- Smart pen (Xiaomi 2nd gen) while the player is on screen: UP = play / pause, DOWN = next subtitle, DOWN twice quickly = previous subtitle.
 - Tap a video: full screen opens at once. Controls are hidden; gestures:
   - tap middle = play/pause, tap left/right = previous/next sentence (instant, tap as fast as you like), double tap in the MIDDLE only = show/pin the seek bar and controls
   - quick tap with two fingers = add the sentence on screen to the starred list

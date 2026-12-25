@@ -80,6 +80,16 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    // the pen's two buttons arrive as PAGE UP / PAGE DOWN: take them first so no on-screen view can swallow them
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val k = event.keyCode
+        if (k == KeyEvent.KEYCODE_PAGE_UP || k == KeyEvent.KEYCODE_PAGE_DOWN) {
+            if (event.action != KeyEvent.ACTION_DOWN) return true
+            if (event.repeatCount > 0 || ui.handlePenKey(k)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     // smart pen / page turner keys while the app is in front (next / previous sentence)
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (event.repeatCount == 0 && ui.handlePenKey(keyCode)) return true

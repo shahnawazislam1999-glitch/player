@@ -20,7 +20,27 @@ object Library {
     }
 
     fun markPlayed(ctx: Context, key: String) {
-        prefs(ctx).edit().putLong("lp_$key", System.currentTimeMillis()).apply()
+        val p = prefs(ctx)
+        p.edit().putLong("lp_$key", System.currentTimeMillis()).putInt("pc_$key", p.getInt("pc_$key", 0) + 1).apply()
+    }
+
+    fun playCount(ctx: Context, key: String): Int = prefs(ctx).getInt("pc_$key", 0)
+
+    /** Takes a video out of "recently watched" and "watched often" (the resume position stays). */
+    fun forget(ctx: Context, key: String) {
+        prefs(ctx).edit().remove("lp_$key").remove("pc_$key").apply()
+    }
+
+    fun setWatched(ctx: Context, key: String, fraction: Float) {
+        prefs(ctx).edit().putFloat("wf_$key", fraction.coerceIn(0f, 1f)).apply()
+    }
+
+    /** How much of the video was watched, 0..1. Videos watched before this was recorded use the resume position. */
+    fun watched(ctx: Context, key: String, durationMs: Long): Float {
+        val p = prefs(ctx)
+        val saved = p.getFloat("wf_$key", -1f)
+        if (saved >= 0f) return saved
+        return if (durationMs > 0L) (p.getLong("pos_$key", 0L).toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     }
 
     fun lastPlayed(ctx: Context, key: String): Long = prefs(ctx).getLong("lp_$key", 0L)
