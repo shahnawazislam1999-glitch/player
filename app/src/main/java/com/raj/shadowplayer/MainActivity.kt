@@ -303,8 +303,9 @@ class MainActivity : AppCompatActivity() {
 
         val body = FrameLayout(this)
         list = RecyclerView(this)
-        // as many poster columns as fit: 2 on a phone, more on a tablet
-        columns = (resources.configuration.screenWidthDp / 180).coerceIn(2, 5)
+        // big posters: one per line on a phone, 2 to 4 on a tablet
+        val widthDp = resources.configuration.screenWidthDp
+        columns = if (widthDp < 600) 1 else (widthDp / 300).coerceIn(2, 4)
         val grid = GridLayoutManager(this, columns)
         grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int = adapter.spanOf(position, columns)
@@ -1097,6 +1098,7 @@ class MainActivity : AppCompatActivity() {
         }
         adapter.saveShelves(list)
         adapter.items = out
+        adapter.plainGrid = filterMode != 1        // the Recent tab keeps heart and bar, like the Recently watched row
         foldersBtn.alpha = if (foldersMode && filterMode == 0) 1f else 0.6f
         styleChips()
         adapter.notifyDataSetChanged()
