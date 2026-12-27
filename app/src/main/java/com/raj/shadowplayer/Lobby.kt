@@ -66,6 +66,8 @@ class LobbyAdapter(
     }
 
     var items: List<LobbyItem> = emptyList()
+    /** Grid cards show a clean thumbnail (no heart, no watched bar). */
+    var plainGrid = true
     private val shelfScroll = HashMap<String, android.os.Parcelable?>()
 
     override fun getItemCount(): Int = items.size
@@ -190,7 +192,7 @@ class LobbyAdapter(
         iv.contentDescription = if (on) "Remove from favorites" else "Add to favorites"
     }
 
-    private fun bindCard(h: CardViews, v: VideoItem, from: List<VideoItem>?) {
+    private fun bindCard(h: CardViews, v: VideoItem, from: List<VideoItem>?, plain: Boolean) {
         h.title.text = prettyTitle(v.name)
         h.duration.visibility = if (v.durationMs > 0L) View.VISIBLE else View.GONE
         h.duration.text = fmtDuration(v.durationMs)
@@ -202,12 +204,15 @@ class LobbyAdapter(
             else -> "New"
         }
         h.meta.text = state + "  \u2022  " + fmtSize(v.size)
+        // "plain" rows keep only the duration on the picture; favorite is still in the three-dot menu
+        if (plain) h.track.visibility = View.GONE
+        h.heart.visibility = if (plain) View.GONE else View.VISIBLE
         bindHeart(h.heart, host.isFavorite(v))
         h.heart.setOnClickListener { host.toggleFavorite(v) }
         h.more.setOnClickListener { host.menu(v, it) }
         h.root.setOnClickListener { host.play(v, from) }
         h.root.setOnLongClickListener { host.menu(v, h.more); true }
-        host.loadThumb(v, h.thumb, 480, 270)
+        host.loadThumb(v, h.thumb, 720, 405)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -326,7 +331,7 @@ class LobbyAdapter(
             is LobbyItem.Header -> (holder as HeaderHolder).tv.text = item.title
             is LobbyItem.Card -> {
                 // "next video" follows the grid the card was tapped in
-                bindCard((holder as CardHolder).v, item.video, items.mapNotNull { (it as? LobbyItem.Card)?.video })
+                bindCard((holder as CardHolder).v, item.video, items.mapNotNull { (it as? LobbyItem.Card)?.video }, plainGrid)
             }
             is LobbyItem.Folder -> {
                 val h = holder as FolderHolder
@@ -363,7 +368,7 @@ class LobbyAdapter(
             return CardHolder(v)
         }
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            bindCard((holder as CardHolder).v, videos[position], null)
+            bindCard((holder as CardHolder).v, videos[position], null, !big)
         }
     }
 

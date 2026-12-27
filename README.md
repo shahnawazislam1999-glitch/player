@@ -5,6 +5,9 @@ No web page, no uploads: open the app, allow file access, pick a video.
 
 ## Use
 - Videos are scanned automatically (All / Folders, search, sort).
+- Phones show two thumbnails per row.
+- Hold two fingers for 1 second = copy the subtitle on screen. 3-dot menu > Show hidden sentences brings hidden lines back.
+- Slide up on the right half: volume goes to 200%.
 - Home screen: the last video large, then Recently watched, Watched often (opened twice or more), My favorites (each scrolls sideways) and a poster grid of all videos with duration and watched bar. Tap the heart, or the three dots / long press for more options.
 - Smart pen (Xiaomi 2nd gen) while the player is on screen: UP = play / pause, DOWN = next subtitle, DOWN twice quickly = previous subtitle.
 - Tap a video: full screen opens at once. Controls are hidden; gestures:

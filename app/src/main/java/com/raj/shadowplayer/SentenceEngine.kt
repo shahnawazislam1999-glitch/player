@@ -671,7 +671,12 @@ class SentenceEngine(
         val d = data ?: return
         val i = if (freeIdx >= 0) freeIdx else sentenceIndex
         if (i !in subs.indices) return
-        d.hidden.add(subs[i].text)
+        // holding / tapping hide again on a hidden sentence shows it again
+        if (d.hidden.remove(subs[i].text)) host.toast("Sentence shown again")
+        else {
+            d.hidden.add(subs[i].text)
+            host.toast("Sentence hidden (hold again to show)")
+        }
         d.save()
         publish()
     }
@@ -1141,6 +1146,32 @@ class SentenceEngine(
         return n
     }
 
+    /** Every hidden subtitle of this video as [index, text]. */
+    fun hiddenJson(): JSONArray {
+        val a = JSONArray()
+        val d = data ?: return a
+        for (i in subs.indices) if (d.hidden.contains(subs[i].text)) a.put(JSONArray().put(i).put(subs[i].text))
+        return a
+    }
+
+    /** Shows one hidden sentence again (ix), or all of them (ix = null). */
+    fun unhide(ix: Int?) {
+        val d = data ?: return
+        if (ix == null) for (s in subs) d.hidden.remove(s.text)
+        else if (ix in subs.indices) d.hidden.remove(subs[ix].text)
+        else return
+        d.save()
+        if (settings.hiddenOnly) {
+            if (hiddenCount() == 0) {
+                settings.hiddenOnly = false
+            } else if (!free && !isPlayable(sentenceIndex)) {
+                val n = firstPlayable()
+                if (n != -1) jumpTo(n, uiPlaying)
+            }
+        }
+        publish()
+    }
+
     /** Turns "play only the sentences I hid" on or off and moves to a sentence that fits the new mode. */
     fun setHiddenOnly(on: Boolean) {
         if (on) {
@@ -1194,7 +1225,7 @@ class SentenceEngine(
         val text: String
         if (free) {
             val fi = freeIdx
-            text = if (fi in subs.indices && (d == null || !d.hidden.contains(subs[fi].text))) subs[fi].text else ""
+            text = if (fi in subs.indices && (d == null || settings.hiddenOnly || !d.hidden.contains(subs[fi].text))) subs[fi].text else ""
             gs = if (fi >= 0) fi else sentenceIndex
             ge = gs
         } else {

@@ -17,6 +17,7 @@ import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.media.AudioManager
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
@@ -102,10 +103,12 @@ private const val FS_STRIP_VISIBLE = 5
 /** Full screen button strip: size of one icon cell in dp. */
 private const val FS_ITEM_DP = 46
 
-/** Full screen: sliding a finger up / down along this fraction of the screen height changes brightness (left half) or volume (right half) from 0 to 100%. */
+/** Full screen: sliding a finger up / down along this fraction of the screen height changes brightness (left half) or volume (right half) from 0 to 100% (volume: 0 to 200%). */
 private const val FS_ADJUST_SPAN = 0.85f
 /** Extra loudness in milli-decibels (800 = +8 dB). */
 private const val BOOST_MB = 800
+/** Extra gain at 200% volume, on top of BOOST_MB (milli-decibels). 1000 = +10 dB, heard as about twice as loud. */
+private const val EXTRA_BOOST_MB = 1000
 private const val DOUBLE_PRESS_MS = 400L
 
 
@@ -649,12 +652,47 @@ class PlayerUi(
         if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
         try {
             booster?.release()
+            announceEffectSession(sessionId)
             booster = LoudnessEnhancer(sessionId).also {
-                it.setTargetGain(BOOST_MB)
+                it.setTargetGain(boostGain())
                 it.enabled = true
             }
         } catch (e: Exception) {
             booster = null      // phone refuses the effect: plain volume still works
+        }
+    }
+
+    /** 0..1 = the part of the volume slider above 100%. */
+    private var extraBoost = 0f
+    private fun boostGain(): Int = BOOST_MB + Math.round(extraBoost * EXTRA_BOOST_MB)
+
+    private fun setExtraBoost(v: Float) {
+        extraBoost = v.coerceIn(0f, 1f)
+        try { booster?.setTargetGain(boostGain()) } catch (e: Exception) { }
+    }
+
+    // Tells the phone which audio session is ours, so its own sound effects (Dolby Atmos, equalizer) can attach to it.
+    private var effectSession = 0
+    private fun announceEffectSession(sessionId: Int) {
+        closeEffectSession()
+        effectSession = sessionId
+        sendEffectSession(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, sessionId)
+    }
+
+    private fun closeEffectSession() {
+        if (effectSession == 0) return
+        sendEffectSession(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION, effectSession)
+        effectSession = 0
+    }
+
+    private fun sendEffectSession(action: String, sessionId: Int) {
+        try {
+            act.sendBroadcast(Intent(action)
+                .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, act.packageName)
+                .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MOVIE))
+        } catch (e: Exception) {
+            // no system effects on this phone
         }
     }
 
@@ -1043,6 +1081,14 @@ class PlayerUi(
         var twoDownAt = 0L
         var multiEndAt = 0L
         val twoStart = FloatArray(4)
+        // two fingers held still for 1 second: copy the subtitle on screen
+        val twoHold = Runnable {
+            if (twoTapOk && !locked) {
+                twoTapOk = false      // the hold replaces the quick "star" tap
+                tapLayer.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                copySubtitle()
+            }
+        }
         // ===== TWO_FINGER_COPY_END =====
         // ===== HOLD_SKIP: long press (without moving) on the left / right side starts the 2x skip =====
         var holdPending = false
@@ -1159,8 +1205,11 @@ class PlayerUi(
                             twoDownAt = e.eventTime
                             twoStart[0] = e.getX(0); twoStart[1] = e.getY(0)
                             twoStart[2] = e.getX(1); twoStart[3] = e.getY(1)
+                            main.removeCallbacks(twoHold)
+                            main.postDelayed(twoHold, 1000L)
                         } else {
                             twoTapOk = false
+                            main.removeCallbacks(twoHold)
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -1172,11 +1221,15 @@ class PlayerUi(
                         if (twoTapOk && e.pointerCount >= 2) {
                             val m = slop * 3f
                             if (Math.abs(e.getX(0) - twoStart[0]) > m || Math.abs(e.getY(0) - twoStart[1]) > m ||
-                                Math.abs(e.getX(1) - twoStart[2]) > m || Math.abs(e.getY(1) - twoStart[3]) > m) twoTapOk = false
+                                Math.abs(e.getX(1) - twoStart[2]) > m || Math.abs(e.getY(1) - twoStart[3]) > m) {
+                                twoTapOk = false
+                                main.removeCallbacks(twoHold)
+                            }
                         }
                     }
                     MotionEvent.ACTION_POINTER_UP -> {
                         multiEndAt = android.os.SystemClock.uptimeMillis()
+                        main.removeCallbacks(twoHold)
                         if (twoTapOk && e.eventTime - twoDownAt <= 450L) {
                             twoTapOk = false
                             if (!locked) starCurrentQuick()
@@ -1186,6 +1239,7 @@ class PlayerUi(
                         holdPending = false
                         main.removeCallbacks(holdTrigger)
                         main.removeCallbacks(midHold)
+                        main.removeCallbacks(twoHold)
                         stopHoldSkip()
                         if (multiActive) multiEndAt = android.os.SystemClock.uptimeMillis()
                         twoTapOk = false
@@ -1607,13 +1661,16 @@ class PlayerUi(
         return try {
             val am = audioManager()
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+            val v = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (v >= max) 1f + extraBoost else v.toFloat() / max
         } catch (e: Exception) {
             0.5f
         }
     }
 
     private fun applyVolume(level: Float) {
+        // above 100% the phone volume stays at maximum and the rest is added as extra gain
+        setExtraBoost(level - 1f)
         try {
             val am = audioManager()
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -1634,7 +1691,9 @@ class PlayerUi(
 
     private fun updateAdjust(y: Float) {
         val h = tapLayer.height.toFloat().coerceAtLeast(1f)
-        val level = (adjStartLevel + (adjStartY - y) / (h * FS_ADJUST_SPAN)).coerceIn(0f, 1f)
+        val range = if (adjMode == 1) 1f else 2f      // volume goes up to 200%
+        val speed = if (adjMode == 1) 1f else 1.5f
+        val level = (adjStartLevel + (adjStartY - y) * speed / (h * FS_ADJUST_SPAN)).coerceIn(0f, range)
         if (adjMode == 1) {
             adjLevel = applyBrightness(level)
         } else {
@@ -1655,7 +1714,7 @@ class PlayerUi(
         hudIcon.setImageResource(if (brightness) R.drawable.ic_brightness else R.drawable.ic_volume)
         hudText.text = Math.round(level * 100f).toString() + "%"
         val lp = hudFill.layoutParams
-        lp.width = (dp(120) * level).toInt()
+        lp.width = (dp(120) * level / (if (brightness) 1f else 2f)).toInt()
         hudFill.layoutParams = lp
         main.removeCallbacks(hudHide)
         hudBox.visibility = View.VISIBLE
@@ -1960,6 +2019,38 @@ class PlayerUi(
             }
         }
         d.show()
+    }
+
+    /** Hidden sentences: tap one to show it again, "Show all" brings every one back. */
+    private fun showHiddenDialog() {
+        val ownerAct = dialogOwner() ?: return
+        val arr = engine.hiddenJson()
+        if (arr.length() == 0) {
+            toastShort("No hidden sentences")
+            return
+        }
+        val idx = IntArray(arr.length())
+        val labels = Array(arr.length()) { "" }
+        for (k in 0 until arr.length()) {
+            val pair = arr.getJSONArray(k)
+            idx[k] = pair.getInt(0)
+            labels[k] = (idx[k] + 1).toString() + ".  " + pair.getString(1)
+        }
+        main.removeCallbacks(hideRunnable)
+        AlertDialog.Builder(ownerAct)
+            .setTitle("Hidden sentences (tap to show again)")
+            .setItems(labels) { _, which ->
+                engine.unhide(idx[which])
+                toastShort("Sentence shown again")
+                if (engine.hiddenCount() > 0) main.postDelayed({ showHiddenDialog() }, 250)
+            }
+            .setPositiveButton("Show all") { _, _ ->
+                engine.unhide(null)
+                toastShort("All hidden sentences are shown again")
+            }
+            .setNegativeButton("Close", null)
+            .setOnDismissListener { poke() }
+            .show()
     }
 
     /** Copies every starred subtitle of this video (one per line, in video order). */
@@ -2325,7 +2416,13 @@ class PlayerUi(
             if (settings.hiddenOnly) "On: only the " + hc + " hidden sentences play (tap to go back to normal)"
             else if (hc == 0) "Off: you haven't hidden any sentences yet"
             else "Off: tap to practice just the " + hc + " sentences you hid"
-        ) { engine.setHiddenOnly(!settings.hiddenOnly) }
+        ) {
+            val on = !settings.hiddenOnly
+            // the unlinked film plays straight through, so link the subtitles again to play only the hidden ones
+            if (on && unlinked && engine.hiddenCount() > 0) setUnlinked(false)
+            engine.setHiddenOnly(on)
+        }
+        item("Show hidden sentences", if (hc == 0) "Nothing is hidden" else "See the " + hc + " hidden sentences and show them again") { showHiddenDialog() }
         // the subtitle list
         header("SUBTITLE LIST")
         item("Starred subtitles", "Jump to a favorite") { showStarredDialog(engine.starredJson()) }
@@ -2918,6 +3015,7 @@ class PlayerUi(
         engine.release()
         penSession?.release()
         penSession = null
+        closeEffectSession()
         try { booster?.release() } catch (e: Exception) { }
         booster = null
         exo?.let {
