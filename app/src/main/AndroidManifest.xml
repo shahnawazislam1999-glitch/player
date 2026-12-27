@@ -72,6 +72,9 @@
         <!-- Full screen player. Also opens videos from file managers and other apps ("Open with"). -->
         <activity
             android:name=".PlayerActivity"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">

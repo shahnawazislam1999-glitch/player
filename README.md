@@ -6,6 +6,8 @@ No web page, no uploads: open the app, allow file access, pick a video.
 ## Use
 - Videos are scanned automatically (All / Folders, search, sort).
 - Phones show two thumbnails per row.
+- Back or minimize while a video is open = floating video window (drag it anywhere; its X closes it). Not on minimize while the floating subtitle window is on.
+- 3-dot menu > Clear all hidden sentences.
 - Hold two fingers for 1 second = copy the subtitle on screen. 3-dot menu > Show hidden sentences brings hidden lines back.
 - Slide up on the right half: volume goes to 200%.
 - Home screen: the last video large, then Recently watched, Watched often (opened twice or more), My favorites (each scrolls sideways) and a poster grid of all videos with duration and watched bar. Tap the heart, or the three dots / long press for more options.

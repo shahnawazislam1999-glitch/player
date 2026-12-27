@@ -1,6 +1,10 @@
 package com.raj.shadowplayer
 
 import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.util.Rational
+import androidx.lifecycle.Lifecycle
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -58,7 +62,8 @@ class PlayerActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!ui.handleBack()) finish()
+                // back = shrink the video into the floating window; its X button closes it
+                if (!ui.handleBack() && !enterFloating()) finish()
             }
         })
 
@@ -68,6 +73,8 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
         ui.open(item)
+        ui.onFloatingChanged = { updateFloating() }
+        updateFloating()
         // smart pen + background play: keep the app alive while minimized
         if (ui.backgroundPlayOn()) PenService.start(this)
         ui.applyFloat()
@@ -78,6 +85,56 @@ class PlayerActivity : AppCompatActivity() {
             sp.edit().putBoolean("asked_notif", true).apply()
             askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    // ---- floating video window (Android picture-in-picture)
+
+    private val canFloat: Boolean get() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    /** Minimizing floats the video, unless a settings screen is opening or the subtitle-only window is switched on. */
+    private fun floatOnLeave(): Boolean = canFloat && !leavingForPicker && !(FloatService.wanted(this) && FloatService.canDraw(this))
+
+    private fun floatParams(): PictureInPictureParams {
+        // Android accepts shapes between 1:2.39 and 2.39:1 only
+        val aspect = ui.videoShape().coerceIn(0.42f, 2.38f)
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational((aspect * 1000).toInt(), 1000))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(floatOnLeave()).setSeamlessResizeEnabled(false)
+        return b.build()
+    }
+
+    fun updateFloating() {
+        if (!canFloat) return
+        try { setPictureInPictureParams(floatParams()) } catch (e: Exception) { }
+    }
+
+    private fun enterFloating(): Boolean {
+        if (!canFloat) return false
+        return try { enterPictureInPictureMode(floatParams()) } catch (e: Exception) { false }
+    }
+
+    /** A screen of the system or another app is about to open from here: do not float for that. */
+    fun leaving() {
+        leavingForPicker = true
+        updateFloating()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && floatOnLeave()) enterFloating()     // Android 12+ does this by itself
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        ui.setFloating(isInPictureInPictureMode)
+        // the X on the floating window: the screen is already stopped, so close the player
+        if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) finish()
+    }
+
+    // another video was picked in the library while this one is floating
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val item = resolveItem(intent) ?: return
+        if (item.key != ui.openKey()) ui.open(item)
     }
 
     // the pen's two buttons arrive as PAGE UP / PAGE DOWN: take them first so no on-screen view can swallow them
@@ -144,19 +201,19 @@ class PlayerActivity : AppCompatActivity() {
 
     fun launchSubsPicker(kind: String) {
         pendingKind = kind
-        leavingForPicker = true
+        leaving()
         subsPicker.launch(arrayOf("*/*"))     // .srt has no Android MIME type, so never filter
     }
 
     fun askAllFilesAccess() {
-        leavingForPicker = true
+        leaving()
         com.raj.shadowplayer.askAllFilesAccess(this)
     }
 
     // ---- permissions for the floating subtitle window (opened from the 3-dot menu > Floating subtitle window)
 
     fun askOverlayPermission() {
-        leavingForPicker = true
+        leaving()
         try {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         } catch (e: Exception) {
@@ -175,7 +232,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun openNotificationSettings() {
-        leavingForPicker = true
+        leaving()
         try {
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         } catch (e: Exception) {
@@ -190,13 +247,13 @@ class PlayerActivity : AppCompatActivity() {
 
     @SuppressLint("BatteryLife")
     fun askBatteryExemption() {
-        leavingForPicker = true
+        leaving()
         try {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         } catch (e: Exception) {
             leavingForPicker = false
             try {
-                leavingForPicker = true
+                leaving()
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             } catch (e2: Exception) {
                 leavingForPicker = false
@@ -230,12 +287,15 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         // minimized (not just a picker / settings screen opening): the floating subtitle window may show
         if (!leavingForPicker) FloatBridge.setFront(false)
+        // screen switched off (or window closed) while floating
+        if (isInPictureInPictureMode && !ui.backgroundPlayOn()) ui.onPause()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
         leavingForPicker = false
+        updateFloating()
         hideBars()
         ui.onResume()
         ui.applyFloat()     // e.g. back from the "Display over other apps" settings page
@@ -243,7 +303,10 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         // minimized or screen off: keep playing when "Play when minimized" is on; leaving for good (back) or opening a picker pauses
-        if (ui.backgroundPlayOn() && !isFinishing && !leavingForPicker) ui.onBackground() else ui.onPause()
+        // the floating window keeps playing
+        if (!isInPictureInPictureMode) {
+            if (ui.backgroundPlayOn() && !isFinishing && !leavingForPicker) ui.onBackground() else ui.onPause()
+        }
         super.onPause()
     }
 

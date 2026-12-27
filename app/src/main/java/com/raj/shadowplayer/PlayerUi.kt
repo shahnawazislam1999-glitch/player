@@ -724,6 +724,7 @@ class PlayerUi(
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
                 videoAspect = (videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height).coerceIn(0.4f, 4f)
+                onFloatingChanged()
                 relayout()
             }
         }
@@ -957,7 +958,7 @@ class PlayerUi(
 
     /** The video always fills the screen; this only places the subtitle / bars. */
     fun relayout() {
-        panel.setPadding(insetL, insetT, insetR, 0)
+        if (floating) panel.setPadding(0, 0, 0, 0) else panel.setPadding(insetL, insetT, insetR, 0)
         layoutFsOverlay()
     }
 
@@ -968,7 +969,13 @@ class PlayerUi(
         subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.085f else 0.055f))
         sub2Text.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.065f else 0.045f))
         val lp = subBox.layoutParams as FrameLayout.LayoutParams
-        if (textOnly) {
+        if (floating) {
+            val w = panel.width.coerceAtLeast(dp(160))
+            subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, w * 0.05f)
+            sub2Text.setTextSize(TypedValue.COMPLEX_UNIT_PX, w * 0.042f)
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.setMargins(dp(4), 0, dp(4), dp(4))
+        } else if (textOnly) {
             // subtitle-only mode: big, in the middle of the screen
             val sideT = maxOf(dp(20), (dm.widthPixels * 0.06f).toInt())
             lp.gravity = Gravity.CENTER
@@ -1433,7 +1440,7 @@ class PlayerUi(
 
     /** One place decides what is visible: normal screen = as before; full screen = only picture + subtitle until tapped. */
     private fun applyFsUi() {
-        val show = fullscreen && fsUiVisible && !locked
+        val show = fullscreen && fsUiVisible && !locked && !floating
         tapLayer.visibility = if (fullscreen) View.VISIBLE else View.GONE
         fade(fsStrip, show)
         fade(fsTop, show)
@@ -2053,6 +2060,26 @@ class PlayerUi(
             .show()
     }
 
+    private fun confirmClearHidden() {
+        val ownerAct = dialogOwner() ?: return
+        val n = engine.hiddenCount()
+        if (n == 0) {
+            toastShort("No hidden sentences to clear")
+            return
+        }
+        main.removeCallbacks(hideRunnable)
+        AlertDialog.Builder(ownerAct)
+            .setTitle("Clear all hidden sentences?")
+            .setMessage(n.toString() + " hidden sentence" + (if (n == 1) "" else "s") + " will show again. No subtitle is deleted.")
+            .setPositiveButton("Clear all") { _, _ ->
+                engine.unhide(null)
+                toastShort("All hidden sentences are shown again")
+            }
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { poke() }
+            .show()
+    }
+
     /** Copies every starred subtitle of this video (one per line, in video order). */
     private fun copyAllStarred() {
         val arr = engine.starredJson()
@@ -2423,6 +2450,7 @@ class PlayerUi(
             engine.setHiddenOnly(on)
         }
         item("Show hidden sentences", if (hc == 0) "Nothing is hidden" else "See the " + hc + " hidden sentences and show them again") { showHiddenDialog() }
+        item("Clear all hidden sentences", "Bring every hidden sentence back") { confirmClearHidden() }
         // the subtitle list
         header("SUBTITLE LIST")
         item("Starred subtitles", "Jump to a favorite") { showStarredDialog(engine.starredJson()) }
@@ -2827,6 +2855,26 @@ class PlayerUi(
     // ------------------------------------------------------------------ lifecycle
 
     /** Back button. Returns true when it was used up (screen locked). */
+    // ---- floating window: only the picture and a small subtitle
+    private var floating = false
+    var onFloatingChanged: () -> Unit = {}
+    fun videoShape(): Float = videoAspect.toFloat()
+    fun openKey(): String? = data?.key
+
+    fun setFloating(on: Boolean) {
+        floating = on
+        if (on) {
+            unlockBtn.visibility = View.GONE
+            hudBox.visibility = View.GONE
+            seekHint.visibility = View.GONE
+            panel.setPadding(0, 0, 0, 0)
+        }
+        applyFsUi()
+        // the window reaches its new size a moment later
+        panel.post { relayout() }
+        main.postDelayed({ if (!released) relayout() }, 350)
+    }
+
     fun handleBack(): Boolean {
         if (locked) {
             toastShort("Screen is locked. Tap the screen, then the lock button, to unlock.")
@@ -2887,6 +2935,7 @@ class PlayerUi(
     fun applyFloat() {
         if (released) return
         if (FloatService.wanted(act) && FloatService.canDraw(act)) FloatService.start(act) else FloatService.stop(act)
+        onFloatingChanged()
     }
 
     private fun showFloatDialog() {
@@ -3562,6 +3611,7 @@ class PlayerUi(
             .setPositiveButton("Search") { _, _ ->
                 try {
                     val url = "https://www.google.com/search?q=" + Uri.encode(q + " subtitles srt opensubtitles")
+                    (ownerAct as? PlayerActivity)?.leaving()
                     ownerAct.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (e: Exception) {
                     toastShort("No browser found")
