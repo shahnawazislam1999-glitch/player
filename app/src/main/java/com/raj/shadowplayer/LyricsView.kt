@@ -1,10 +1,10 @@
 package com.raj.shadowplayer
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -17,7 +17,8 @@ data class LyricLine(val id: Int, val text: String)
 
 /**
  * Song-lyrics style subtitles: the spoken sentence is large and bright, the others small and faded.
- * When the next sentence starts, everything glides upward and the sizes and colours blend with the movement.
+ * When a sentence ends, everything slides upward and the sizes and colours blend with the movement.
+ * The slide is timed here, frame by frame, so it still runs when the phone's animations are turned off or shortened.
  * Every line is wrapped once at full size and only scaled while drawing, so the words never jump.
  */
 class LyricsView(context: Context) : View(context) {
@@ -32,8 +33,9 @@ class LyricsView(context: Context) : View(context) {
     private var target = 0          // position in lines that has the focus
     private var speaking = false    // false in a pause between two sentences
     private var position = 0f       // animated focus position (fractional while gliding)
-    private var anim: ValueAnimator? = null
-    private val ease = PathInterpolator(0.25f, 0.1f, 0.2f, 1f)
+    private var slideFrom = 0f
+    private var slideStart = 0L     // 0 = not sliding
+    private val ease = PathInterpolator(0.4f, 0f, 0.2f, 1f)
     private var wantedHeight = 0
 
     fun setTextMetrics(sizePx: Float, heightPx: Int) {
@@ -48,11 +50,11 @@ class LyricsView(context: Context) : View(context) {
 
     val isEmpty: Boolean get() = lines.isEmpty()
 
-    /** current = id of the sentence being spoken, or -1 in a pause (the last spoken one then keeps the focus). */
+    /** current = id of the sentence being spoken, or -1 in a pause (the coming one then slides into place, still dim). */
     fun setLines(newLines: List<LyricLine>, current: Int, lastSpoken: Int) {
-        val focusId = if (current >= 0) current else lastSpoken
-        var focus = newLines.indexOfFirst { it.id == focusId }
-        if (focus < 0) focus = 0
+        var focus = if (current >= 0) newLines.indexOfFirst { it.id == current }
+            else newLines.indexOfFirst { it.id > lastSpoken }
+        if (focus < 0) focus = maxOf(0, newLines.size - 1)     // after the last sentence
         val nowSpeaking = current >= 0
         if (newLines == lines && focus == target && nowSpeaking == speaking) return
 
@@ -62,7 +64,6 @@ class LyricsView(context: Context) : View(context) {
         val offset = position - target
         val start = if (oldInNew >= 0 && abs(oldInNew - focus) <= 3) oldInNew + offset else focus.toFloat()
 
-        anim?.cancel()
         if (newLines != lines) {
             lines = newLines
             builtWidth = -1
@@ -71,16 +72,21 @@ class LyricsView(context: Context) : View(context) {
         speaking = nowSpeaking
         position = start
         if (abs(start - focus) > 0.001f && isShown) {
-            anim = ValueAnimator.ofFloat(start, focus.toFloat()).apply {
-                duration = 520L
-                interpolator = ease
-                addUpdateListener { position = it.animatedValue as Float; invalidate() }
-                start()
-            }
+            slideFrom = start
+            slideStart = SystemClock.uptimeMillis()
         } else {
+            slideStart = 0L
             position = focus.toFloat()
         }
         invalidate()
+    }
+
+    /** Moves the focus along the running slide and asks for the next frame. */
+    private fun step() {
+        if (slideStart == 0L) return
+        val t = ((SystemClock.uptimeMillis() - slideStart) / SLIDE_MS).coerceIn(0f, 1f)
+        position = slideFrom + (target - slideFrom) * ease.getInterpolation(t)
+        if (t < 1f) postInvalidateOnAnimation() else slideStart = 0L
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -88,7 +94,7 @@ class LyricsView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        anim?.cancel()
+        slideStart = 0L
         position = target.toFloat()
         super.onDetachedFromWindow()
     }
@@ -111,6 +117,7 @@ class LyricsView(context: Context) : View(context) {
         val w = width - paddingLeft - paddingRight
         if (w <= 0 || lines.isEmpty()) return
         if (builtWidth != w) build(w)
+        step()
         val gap = paint.textSize * 0.55f
 
         // centre of every line, stacked downward
@@ -125,8 +132,8 @@ class LyricsView(context: Context) : View(context) {
         val a = p.toInt()
         val b = minOf(a + 1, layouts.size - 1)
         val focusCentre = centres[a] + (centres[b] - centres[a]) * (p - a)
-        // the spoken line sits a little above the middle, and lower only if a long one would be cut off at the top
-        val anchor = maxOf(height * 0.42f, layouts[target.coerceIn(0, layouts.size - 1)].height / 2f + gap / 2f)
+        // the spoken line sits high, close under the picture, and lower only if a long one would be cut off at the top
+        val anchor = maxOf(height * 0.3f, layouts[target.coerceIn(0, layouts.size - 1)].height / 2f + gap / 2f)
 
         for (i in layouts.indices) {
             val l = layouts[i]
@@ -156,5 +163,6 @@ class LyricsView(context: Context) : View(context) {
 
     private companion object {
         const val SMALL = 0.74f
+        const val SLIDE_MS = 750f
     }
 }
