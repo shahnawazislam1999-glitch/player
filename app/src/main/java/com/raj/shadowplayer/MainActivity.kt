@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity() {
     private var query = ""
     private var sortMode = 0          // 0 newest, 1 name, 2 size, 3 length
     private var scanning = false
-    private var filterMode = 0        // 0 all videos, 1 recently played, 2 favorites
+    private var filterMode = 0        // 0 all videos, 1 recently played, 2 favorites, 3 new (never watched)
     private var favs: Set<String> = emptySet()
 
     private lateinit var titleView: TextView
@@ -279,6 +279,7 @@ class MainActivity : AppCompatActivity() {
         chips.add(makeChip(R.drawable.ic_video_all, "All", 0))
         chips.add(makeChip(R.drawable.ic_history, "Recent", 1))
         chips.add(makeChip(R.drawable.ic_heart_filled, "Favorites", 2))
+        chips.add(makeChip(R.drawable.ic_new, "New", 3))
         val chipRow = LinearLayout(this)
         chipRow.orientation = LinearLayout.HORIZONTAL
         chipRow.setPadding(dp(16), dp(2), dp(16), dp(8))
@@ -1074,6 +1075,8 @@ class MainActivity : AppCompatActivity() {
             grid(recent(src))
         } else if (filterMode == 2) {
             grid(sorted(src.filter { favs.contains(it.key) }))
+        } else if (filterMode == 3) {
+            grid(unwatched(src))
         } else if (foldersMode && openFolder == null && q.isEmpty()) {
             val groups = src.groupBy { it.folder }
             for (e in groups.entries.sortedBy { it.key.lowercase() }) out.add(LobbyItem.Folder(e.key, e.value.size))
@@ -1086,6 +1089,8 @@ class MainActivity : AppCompatActivity() {
             // the Netflix style home: last video big, then the rows, then everything as a grid
             val recents = recent(src)
             recents.firstOrNull()?.let { out.add(LobbyItem.Hero(it)) }
+            val fresh = unwatched(src).take(20)
+            if (fresh.isNotEmpty()) out.add(LobbyItem.Shelf("New - not watched yet", fresh, false))
             val older = recents.drop(1).take(20)
             if (older.isNotEmpty()) out.add(LobbyItem.Shelf("Recently watched", older, true))
             val often = src.map { it to Library.playCount(this, it.key) }.filter { it.second >= 2 }
@@ -1107,6 +1112,7 @@ class MainActivity : AppCompatActivity() {
             else if (all.isEmpty()) showEmpty("No videos found on this phone.", false)
             else if (q.isNotEmpty()) showEmpty("Nothing matches your search.", false)
             else if (filterMode == 1) showEmpty("Nothing played yet.\nVideos you watch show up here.", false)
+            else if (filterMode == 3) showEmpty("No new videos.\nNewly added or synced videos show up here until you watch them.", false)
             else if (filterMode == 2) showEmpty("No favorites yet.\nTap the heart on any video to add it.", false)
             else showEmpty("Nothing to show.", false)
         } else {
@@ -1114,6 +1120,10 @@ class MainActivity : AppCompatActivity() {
             list.visibility = View.VISIBLE
         }
     }
+
+    /** Never watched videos, the latest added first. */
+    private fun unwatched(src: List<VideoItem>): List<VideoItem> =
+        src.filter { Library.isNew(this, it.key, it.durationMs) }.sortedByDescending { it.dateAdded }
 
     private fun recent(src: List<VideoItem>): List<VideoItem> =
         src.map { it to Library.lastPlayed(this, it.key) }.filter { it.second > 0L }.sortedByDescending { it.second }.map { it.first }

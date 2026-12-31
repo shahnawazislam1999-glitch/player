@@ -79,6 +79,7 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,8 +98,10 @@ private const val FS_HOLD_STEP_MS = 200L
 /** Full screen gestures: sliding a finger across the whole screen width moves the video by this much. */
 private const val FS_SWIPE_FULL_WIDTH_MS = 120_000L
 
+private val ASPECT_NAMES = arrayOf("Fit", "Crop to fill", "Stretch", "16:9", "4:3", "21:9")
+
 /** Full screen button strip: how many icons are visible at once (the others are reached by sliding the strip sideways). */
-private const val FS_STRIP_VISIBLE = 5
+private const val FS_STRIP_VISIBLE = 6
 
 /** Full screen button strip: size of one icon cell in dp. */
 private const val FS_ITEM_DP = 46
@@ -173,6 +176,15 @@ class PlayerUi(
     private var sub2Str = ""
     private var sub2On = false
     private var sub2Has = false
+    // [FS_LYRICS] lyrics view: previous line (dim), current line (bright), the next lines (dim)
+    private val fsLyrics = ImageView(act)
+    private val prevText = TextView(act)
+    private val nextText1 = TextView(act)
+    private val nextText2 = TextView(act)
+    private var lyrics = prefs.getBoolean("fs_lyrics", false)
+    // [FS_ASPECT] picture size: fit, crop, stretch or a fixed ratio
+    private val fsAspect = ImageView(act)
+    private var aspectMode = prefs.getInt("fs_aspect", 0).coerceIn(0, ASPECT_NAMES.size - 1)
     // [FS_MORE] three dots (top right) -> small menu (Delay sentence)
     private val fsMore = ImageView(act)
     private var morePopup: PopupWindow? = null
@@ -288,6 +300,11 @@ class PlayerUi(
     override fun onSub2(text: String, on: Boolean, has: Boolean) { setSub2(text, on, has) }
     override fun onFilters(words: String, range: String) { filterWords = words; filterRange = range }
     override fun toast(msg: String) { toastShort(msg) }
+    override fun onLines(before: String, after: List<String>) {
+        prevText.text = before
+        nextText1.text = after.getOrElse(0) { "" }
+        nextText2.text = after.getOrElse(1) { "" }
+    }
 
     init {
         panel.visibility = View.VISIBLE
@@ -343,8 +360,21 @@ class PlayerUi(
         sub2Text.visibility = View.GONE
         subBox.orientation = LinearLayout.VERTICAL
         subBox.gravity = Gravity.CENTER_HORIZONTAL
+        for (t in listOf(prevText, nextText1, nextText2)) {
+            t.setTextColor(Color.argb(120, 255, 255, 255))
+            t.setTypeface(t.typeface, android.graphics.Typeface.BOLD)
+            t.gravity = Gravity.CENTER
+            t.setShadowLayer(7f, 0f, 1.5f, Color.BLACK)
+            t.maxLines = 2
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+            t.setPadding(0, dp(6), 0, dp(6))
+            t.visibility = View.GONE
+        }
+        subBox.addView(prevText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         subBox.addView(subtitleText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         subBox.addView(sub2Text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        subBox.addView(nextText1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        subBox.addView(nextText2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         panel.addView(subBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
 
         // [FS_STRIP] very dim buttons in a horizontal strip (top right, left of the three dots).
@@ -362,6 +392,10 @@ class PlayerUi(
         fsTextOnly.setImageResource(R.drawable.ic_text_only)
         fsTextOnly.contentDescription = "Subtitle only: hide the video, show the subtitle in the middle"
         fsUnlink.setImageResource(R.drawable.ic_unlink)
+        fsLyrics.setImageResource(R.drawable.ic_lyrics)
+        fsLyrics.contentDescription = "Lyrics view on / off"
+        fsAspect.setImageResource(R.drawable.ic_aspect)
+        fsAspect.contentDescription = "Change picture size"
         fsHide.setImageResource(R.drawable.ic_eye_off)
         fsUnlink.contentDescription = "Unlink subtitles: play the film normally"
         fsHide.contentDescription = "Hide this subtitle"
@@ -391,7 +425,7 @@ class PlayerUi(
         fsJump.contentDescription = "Jump to a subtitle number"
         fsOrient.contentDescription = "Landscape / portrait"
         fsLock.contentDescription = "Lock the screen"
-        for (b in listOf(fsPrev, fsPlay, fsNext, fsTextOnly, fsUnlink, fsHide, fsBookmark, fsAudio, fsRepeat, fsStar, fsSub2, fsMore,
+        for (b in listOf(fsPrev, fsPlay, fsNext, fsTextOnly, fsUnlink, fsLyrics, fsAspect, fsHide, fsBookmark, fsAudio, fsRepeat, fsStar, fsSub2, fsMore,
             fsCopy, fsEdit, fsDelete, fsSubsToggle, fsJump, fsOrient, fsLock)) {
             b.alpha = 0.9f
             b.setPadding(dp(11), dp(11), dp(11), dp(11))
@@ -408,7 +442,7 @@ class PlayerUi(
         badgeLp.setMargins(0, 0, dp(5), dp(4))
         fsRepeatWrap.addView(fsRepeatBadge, badgeLp)
         val itemPx = dp(FS_ITEM_DP)
-        for (v in listOf<View>(fsPrev, fsPlay, fsNext, fsTextOnly, fsUnlink, fsHide, fsBookmark, fsAudio, fsRepeatWrap, fsStar, fsSub2,
+        for (v in listOf<View>(fsPrev, fsPlay, fsNext, fsTextOnly, fsUnlink, fsLyrics, fsAspect, fsHide, fsBookmark, fsAudio, fsRepeatWrap, fsStar, fsSub2,
             fsCopy, fsEdit, fsDelete, fsSubsToggle, fsJump, fsOrient, fsLock)) {
             fsControls.addView(v, LinearLayout.LayoutParams(itemPx, itemPx))
         }
@@ -418,6 +452,8 @@ class PlayerUi(
         fsNext.setOnClickListener { engine.cmd("next"); poke() }
         fsTextOnly.setOnClickListener { setTextOnly(!textOnly); poke() }
         fsUnlink.setOnClickListener { setUnlinked(!unlinked); settings.unlinked = unlinked; poke() }
+        fsLyrics.setOnClickListener { setLyrics(!lyrics); poke() }
+        fsAspect.setOnClickListener { nextAspect(); poke() }
         fsHide.setOnClickListener { engine.cmd("hide"); poke() }
         fsBookmark.setOnClickListener { engine.cmd("bookmark"); poke() }
         fsStar.setOnClickListener { engine.cmd("star"); poke() }
@@ -959,6 +995,7 @@ class PlayerUi(
     /** The video always fills the screen; this only places the subtitle / bars. */
     fun relayout() {
         if (floating) panel.setPadding(0, 0, 0, 0) else panel.setPadding(insetL, insetT, insetR, 0)
+        applyAspect()
         layoutFsOverlay()
     }
 
@@ -968,6 +1005,11 @@ class PlayerUi(
         val shortSide = minOf(dm.widthPixels, dm.heightPixels)
         subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.085f else 0.055f))
         sub2Text.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.065f else 0.045f))
+        for (t in listOf(prevText, nextText1, nextText2)) t.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.058f else 0.042f))
+        val landscapeLyrics = lyrics && !floating && !textOnly && dm.widthPixels > dm.heightPixels
+        // a dim box keeps the lines readable where they lie over the picture
+        subBox.setBackgroundColor(if (landscapeLyrics) Color.argb(110, 0, 0, 0) else Color.TRANSPARENT)
+        subtitleText.setTextColor(if (lyrics && !floating) Color.WHITE else Color.parseColor("#FFE24A"))
         val lp = subBox.layoutParams as FrameLayout.LayoutParams
         if (floating) {
             val w = panel.width.coerceAtLeast(dp(160))
@@ -985,10 +1027,17 @@ class PlayerUi(
             val sidePortrait = maxOf(dp(16), (dm.widthPixels * 0.05f).toInt())
             val contentW = (dm.widthPixels - insetL - insetR).coerceAtLeast(1)
             val contentH = (dm.heightPixels - insetT).coerceAtLeast(1)
-            val videoH = minOf(contentW / videoAspect, contentH.toFloat())
+            val videoH = minOf(contentW / shownAspect(), contentH.toFloat())
             val top = insetT + ((contentH + videoH) / 2f).toInt() + dp(14)
-            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            lp.setMargins(sidePortrait, top, sidePortrait, 0)
+            val fillsScreen = aspectMode == 1 || aspectMode == 2
+            if (fillsScreen || (lyrics && dm.heightPixels - top < dp(260))) {
+                // no room under the picture: the lines go over its lower part
+                lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                lp.setMargins(sidePortrait, 0, sidePortrait, dp(70))
+            } else {
+                lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                lp.setMargins(sidePortrait, top, sidePortrait, 0)
+            }
         } else {
             val side = maxOf(dp(24), (maxOf(dm.widthPixels, dm.heightPixels) * 0.12f).toInt())
             // subtitle sits above the position bar, which is at the very bottom
@@ -2310,6 +2359,15 @@ class PlayerUi(
             fsTextOnly.alpha = 0.9f
             fsTextOnly.clearColorFilter()
         }
+        // lyrics view and a changed picture size are lit while active
+        if (lyrics) {
+            fsLyrics.alpha = 0.95f
+            fsLyrics.setColorFilter(Color.parseColor("#7CE38B"))
+        } else {
+            fsLyrics.alpha = 0.9f
+            fsLyrics.clearColorFilter()
+        }
+        if (aspectMode != 0) fsAspect.setColorFilter(Color.parseColor("#6EC1FF")) else fsAspect.clearColorFilter()
         // landscape / portrait: shows the mode the screen is in now, lit (orange) in portrait
         fsOrient.setImageResource(if (fsPortrait) R.drawable.ic_orient_portrait else R.drawable.ic_orient_landscape)
         if (fsPortrait) {
@@ -2664,7 +2722,15 @@ class PlayerUi(
     /** The sentence that is playing now (sent by the page) and whether it is playing. Shown on the video while full screen. */
     fun setSubtitle(text: String, playing: Boolean) {
         FloatBridge.onSubtitle(text, playing)
+        val moved = lyrics && text.isNotEmpty() && subtitleText.text.toString() != text
         subtitleText.text = text
+        if (moved) {
+            // the lines glide up when the next one starts
+            subBox.animate().cancel()
+            subBox.translationY = dp(18).toFloat()
+            subBox.alpha = 0.55f
+            subBox.animate().translationY(0f).alpha(1f).setDuration(220).start()
+        }
         fsPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         syncSubtitleViews()
     }
@@ -2672,7 +2738,73 @@ class PlayerUi(
     /** Subtitle lines on the picture: shown only in full screen, only when there is text and the on / off toggle is on. */
     private fun syncSubtitleViews() {
         subtitleText.visibility = if (fullscreen && (subsVisible || textOnly) && subtitleText.text.isNotEmpty()) View.VISIBLE else View.GONE
+        val on = lyrics && !floating && fullscreen && (subsVisible || textOnly)
+        val landscape = act.resources.displayMetrics.widthPixels > act.resources.displayMetrics.heightPixels
+        prevText.visibility = if (on && prevText.text.isNotEmpty()) View.VISIBLE else View.GONE
+        nextText1.visibility = if (on && nextText1.text.isNotEmpty()) View.VISIBLE else View.GONE
+        // landscape has less height: one coming line is enough there
+        nextText2.visibility = if (on && nextText2.text.isNotEmpty() && (!landscape || textOnly)) View.VISIBLE else View.GONE
         applySub2()
+    }
+
+    // ------------------------------------------------------------------ [FS_LYRICS] + [FS_ASPECT]
+
+    private fun setLyrics(on: Boolean) {
+        lyrics = on
+        prefs.edit().putBoolean("fs_lyrics", on).apply()
+        relayout()
+        updateFlagUi()
+        toastShort(when {
+            !on -> "Lyrics view off"
+            !engine.hasSubs -> "Lyrics view on (load a subtitle to see it)"
+            else -> "Lyrics view on"
+        })
+    }
+
+    private fun nextAspect() {
+        aspectMode = (aspectMode + 1) % ASPECT_NAMES.size
+        prefs.edit().putInt("fs_aspect", aspectMode).apply()
+        relayout()
+        updateFlagUi()
+        toastShort("Picture: " + ASPECT_NAMES[aspectMode])
+    }
+
+    /** Width / height of the picture as it is drawn now (fixed ratios replace the video's own). */
+    private fun shownAspect(): Float = when (aspectMode) {
+        3 -> 16f / 9f
+        4 -> 4f / 3f
+        5 -> 21f / 9f
+        else -> videoAspect
+    }
+
+    private fun applyAspect() {
+        val mode = if (floating) 0 else aspectMode
+        playerView.resizeMode = when (mode) {
+            0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        }
+        var w = MATCH
+        var h = MATCH
+        val boxW = panel.width - panel.paddingLeft - panel.paddingRight
+        val boxH = panel.height - panel.paddingTop - panel.paddingBottom
+        if (mode >= 3 && boxW > 0 && boxH > 0) {
+            val r = shownAspect()
+            if (boxW.toFloat() / boxH > r) {
+                h = boxH
+                w = (boxH * r).toInt()
+            } else {
+                w = boxW
+                h = (boxW / r).toInt()
+            }
+        }
+        val lp = playerView.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != w || lp.height != h || lp.gravity != Gravity.CENTER) {
+            lp.width = w
+            lp.height = h
+            lp.gravity = Gravity.CENTER
+            playerView.layoutParams = lp
+        }
     }
 
 

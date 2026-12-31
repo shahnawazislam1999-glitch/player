@@ -43,5 +43,10 @@ object Library {
         return if (durationMs > 0L) (p.getLong("pos_$key", 0L).toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     }
 
+    /** True for a video that was never opened or watched: newly added or newly synced ones. */
+    fun isNew(ctx: Context, key: String, durationMs: Long): Boolean =
+        lastPlayed(ctx, key) == 0L && playCount(ctx, key) == 0 &&
+            prefs(ctx).getLong("pos_$key", 0L) == 0L && watched(ctx, key, durationMs) <= 0f
+
     fun lastPlayed(ctx: Context, key: String): Long = prefs(ctx).getLong("lp_$key", 0L)
 }

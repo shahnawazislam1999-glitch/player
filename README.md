@@ -10,13 +10,14 @@ No web page, no uploads: open the app, allow file access, pick a video.
 - 3-dot menu > Clear all hidden sentences.
 - Hold two fingers for 1 second = copy the subtitle on screen. 3-dot menu > Show hidden sentences brings hidden lines back.
 - Slide up on the right half: volume goes to 200%.
+- New: videos never opened (newly added or synced) have their own "New" chip and home row.
 - Home screen: the last video large, then Recently watched, Watched often (opened twice or more), My favorites (each scrolls sideways) and a poster grid of all videos with duration and watched bar. Tap the heart, or the three dots / long press for more options.
 - Smart pen (Xiaomi 2nd gen) while the player is on screen: UP = play / pause, DOWN = next subtitle, DOWN twice quickly = previous subtitle.
 - Tap a video: full screen opens at once. Controls are hidden; gestures:
   - tap middle = play/pause, tap left/right = previous/next sentence (instant, tap as fast as you like), double tap in the MIDDLE only = show/pin the seek bar and controls
   - quick tap with two fingers = add the sentence on screen to the starred list
   - slide left/right = seek, slide up/down on left half = brightness, right half = volume
-- Button strip: previous, play, next, unlink, hide, bookmark, audio track, repeat, star, translated subtitle, copy, edit, delete, subtitles on/off, jump, landscape/portrait, lock.
+- Button strip: previous, play, next, unlink, lyrics view, picture size (Fit, Crop, Stretch, 16:9, 4:3, 21:9), hide, bookmark, audio track, repeat, star, translated subtitle, copy, edit, delete, subtitles on/off, jump, landscape/portrait, lock.
 - Subtitle link is OFF by default (film plays normally); your last choice is remembered. 3-dot menu > Loop video replays from the start.
 - 3-dot menu: delay, playback settings (speed, passage loops, lines per group, sync, shuffle, starred only), previous/next video, upload subtitles/translated subtitles, Words, Range (pin / hide / delete), starred list, bulk delete.
 - Subtitles: loaded from the video itself (MKV/MP4 text tracks), from a .srt next to the video (needs the one-time "All files access", menu entry), or uploaded from the 3-dot menu. They are remembered per video together with stars, bookmarks, hidden lines and position.

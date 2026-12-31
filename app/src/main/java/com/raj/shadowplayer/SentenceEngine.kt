@@ -24,6 +24,8 @@ class SentenceEngine(
         fun onFlags(starred: Boolean, bookmarked: Boolean, customRepeat: Int, globalRepeat: Int, delaySec: Double, curIndex: Int)
         fun onSub2(text: String, on: Boolean, has: Boolean)
         fun onFilters(words: String, range: String)
+        /** The line before the current one and the lines after it (lyrics view). */
+        fun onLines(before: String, after: List<String>)
         fun toast(msg: String)
     }
 
@@ -1215,6 +1217,7 @@ class SentenceEngine(
     private fun publish() {
         val d = data
         if (subs.isEmpty()) {
+            host.onLines("", emptyList())
             host.onSubtitle("", uiPlaying)
             host.onFlags(false, false, 0, settings.repeatAll, settings.delaySec, -1)
             host.onSub2("", false, false)
@@ -1237,6 +1240,7 @@ class SentenceEngine(
             for (i in gs..ge) if (i in subs.indices) parts.add(subs[i].text)
             text = parts.joinToString(" ")
         }
+        publishLines(gs, ge)
         host.onSubtitle(text, uiPlaying)
         val ix = if (sentenceIndex in subs.indices) sentenceIndex else -1
         if (d != null && ix >= 0) {
@@ -1246,6 +1250,30 @@ class SentenceEngine(
             host.onFlags(false, false, 0, settings.repeatAll, settings.delaySec, ix)
         }
         publishSecond(text, gs, ge)
+    }
+
+    private fun publishLines(gs: Int, ge: Int) {
+        val d = data
+        fun shown(i: Int): Boolean =
+            if (free) d == null || settings.hiddenOnly || !d.hidden.contains(subs[i].text) else isPlayable(i)
+        var from = gs
+        var to = ge
+        if (free && freeIdx < 0) {
+            // a gap between two lines: the last spoken line stays above, the coming ones below
+            val t = matchTime((player()?.currentPosition ?: 0L) / 1000.0)
+            val last = subs.indexOfLast { it.start <= t }
+            from = last + 1
+            to = last
+        }
+        var b = from - 1
+        while (b >= 0 && !shown(b)) b--
+        val after = ArrayList<String>()
+        var n = to + 1
+        while (n < subs.size && after.size < 2) {
+            if (shown(n)) after.add(subs[n].text)
+            n++
+        }
+        host.onLines(if (b in subs.indices) subs[b].text else "", after)
     }
 
     private fun publishSecond(mainText: String, gs: Int, ge: Int) {
