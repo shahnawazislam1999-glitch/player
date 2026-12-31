@@ -993,12 +993,9 @@ class PlayerUi(
         sub2Text.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.065f else 0.045f))
         val lyricSize = shortSide * (if (textOnly) 0.078f else 0.055f)
         val lyricRoom = if (textOnly) (dm.heightPixels * 0.7f).toInt()
-            else if (dm.widthPixels > dm.heightPixels) (dm.heightPixels * 0.44f).toInt()
-            else minOf((lyricSize * 10f).toInt(), (dm.heightPixels * 0.42f).toInt())
+            else if (dm.widthPixels > dm.heightPixels) (dm.heightPixels * 0.62f).toInt()
+            else minOf((lyricSize * 12f).toInt(), (dm.heightPixels * 0.46f).toInt())
         lyricsView.setTextMetrics(lyricSize, lyricRoom)
-        val landscapeLyrics = lyrics && !floating && !textOnly && dm.widthPixels > dm.heightPixels
-        // a dim box keeps the lines readable where they lie over the picture
-        subBox.setBackgroundColor(if (landscapeLyrics) Color.argb(110, 0, 0, 0) else Color.TRANSPARENT)
         subtitleText.setTextColor(if (lyrics && !floating) Color.WHITE else Color.parseColor("#FFE24A"))
         val lp = subBox.layoutParams as FrameLayout.LayoutParams
         if (floating) {
@@ -1168,6 +1165,7 @@ class PlayerUi(
         }
         // [FS_SUBSWIPE] a slide up / down that starts on the subtitle text changes the subtitle
         var downOnSubs = false
+        var tapLine = -1            // subtitle under the finger when it touched down
         var subSwiping = false
         var subSteps = 0
         var subAnchorY = 0f
@@ -1187,6 +1185,12 @@ class PlayerUi(
                 if (locked) {
                     // locked: a tap only shows the unlock button for a moment
                     showUnlockBtn()
+                    return true
+                }
+                // a tap on a subtitle plays that line, wherever it is on the screen
+                if (tapLine >= 0) {
+                    tapLayer.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    engine.playLine(tapLine)
                     return true
                 }
                 // left / right taps were already handled the moment the finger lifted
@@ -1251,6 +1255,7 @@ class PlayerUi(
                 curDownX = e.x
                 tapMoved = false
                 downOnSubs = isOnSubtitle(e.x, e.y)
+                tapLine = subtitleAt(e.x, e.y)
                 subSwiping = false
             }
             if (e.actionMasked == MotionEvent.ACTION_UP) upAt = e.eventTime
@@ -1324,7 +1329,7 @@ class PlayerUi(
                 twoTapOk = false
             }
             if (e.actionMasked == MotionEvent.ACTION_UP && !locked && !multiActive && !tapMoved && !swiping &&
-                adjMode == 0 && holdDir == 0 && e.eventTime - downAt < longPressMs && isSideX(e.x) &&
+                adjMode == 0 && holdDir == 0 && e.eventTime - downAt < longPressMs && isSideX(e.x) && tapLine < 0 &&
                 android.os.SystemClock.uptimeMillis() > multiEndAt + 500L
             ) {
                 onFsSingleTap(e.x)
@@ -1351,6 +1356,21 @@ class PlayerUi(
         val py = y + tapLayer.top
         val room = dp(24)
         return px >= subBox.left - room && px <= subBox.right + room && py >= subBox.top - room && py <= subBox.bottom + room
+    }
+
+    /** Index of the subtitle written at this point (tapLayer coordinates), or -1. */
+    private fun subtitleAt(x: Float, y: Float): Int {
+        if (!engine.hasSubs || subBox.visibility != View.VISIBLE) return -1
+        val px = x + tapLayer.left - subBox.left
+        val py = y + tapLayer.top - subBox.top
+        if (lyricsView.visibility == View.VISIBLE) {
+            val id = lyricsView.lineAt(px - lyricsView.left, py - lyricsView.top)
+            if (id >= 0) return id
+        }
+        for (v in listOf(subtitleText, sub2Text)) {
+            if (v.visibility == View.VISIBLE && px >= v.left && px <= v.right && py >= v.top && py <= v.bottom) return engine.currentIndex
+        }
+        return -1
     }
 
     /** True when [x] is in the left or right tap zone (not the middle play / pause area). */

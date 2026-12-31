@@ -3,6 +3,7 @@ package com.raj.shadowplayer
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.Layout
@@ -49,6 +50,18 @@ class LyricsView(context: Context) : View(context) {
     }
 
     val isEmpty: Boolean get() = lines.isEmpty()
+
+    private class Hit(val id: Int, val box: RectF)
+    private val hits = ArrayList<Hit>()
+
+    /** id of the sentence drawn at this point of the view, or -1. */
+    fun lineAt(x: Float, y: Float): Int {
+        val room = paint.textSize * 0.27f      // half the gap between two lines
+        val side = paint.textSize * 0.5f
+        return hits.firstOrNull {
+            x >= it.box.left - side && x <= it.box.right + side && y >= it.box.top - room && y <= it.box.bottom + room
+        }?.id ?: -1
+    }
 
     /** current = id of the sentence being spoken, or -1 in a pause (the coming one then slides into place, still dim). */
     fun setLines(newLines: List<LyricLine>, current: Int, lastSpoken: Int) {
@@ -132,8 +145,16 @@ class LyricsView(context: Context) : View(context) {
         val a = p.toInt()
         val b = minOf(a + 1, layouts.size - 1)
         val focusCentre = centres[a] + (centres[b] - centres[a]) * (p - a)
-        // the spoken line sits high, close under the picture, and lower only if a long one would be cut off at the top
-        val anchor = maxOf(height * 0.3f, layouts[target.coerceIn(0, layouts.size - 1)].height / 2f + gap / 2f)
+        // leave room above the spoken line for the two sentences before it (blended while gliding)
+        fun wanted(f: Int): Float {
+            var above = layouts[f].height / 2f + gap / 2f
+            for (k in maxOf(0, f - 2) until f) above += layouts[k].height * SMALL + gap
+            // a very long pair must never push the spoken line off the bottom
+            val half = layouts[f].height / 2f
+            return above.coerceAtMost(maxOf(half + gap / 2f, height - half - gap))
+        }
+        val anchor = wanted(a) + (wanted(b) - wanted(a)) * (p - a)
+        hits.clear()
 
         for (i in layouts.indices) {
             val l = layouts[i]
@@ -141,6 +162,8 @@ class LyricsView(context: Context) : View(context) {
             val cy = anchor + centres[i] - focusCentre
             val half = l.height * s / 2f
             if (cy + half < 0f || cy - half > height) continue
+            // a third sentence above would only be cut in half by the top edge
+            if (position - i > 2.01f && cy - half < 0f) continue
             val d = abs(i - position)
             val near = when {
                 d <= 1f -> 1f - 0.55f * d
@@ -149,7 +172,8 @@ class LyricsView(context: Context) : View(context) {
             }
             // soft fade at the top and bottom edges
             val room = minOf(cy, height - cy) / (height * 0.16f)
-            val edge = if (focusAmount(i) > 0.5f) 1f else room.coerceIn(0f, 1f)
+            val twoAbove = i - position <= 0f && position - i <= 2.01f
+            val edge = if (focusAmount(i) > 0.5f || twoAbove) 1f else room.coerceIn(0f, 1f)
             val rest = if (!speaking && i == target) 0.7f else 1f
             paint.alpha = (255 * near * edge * rest).toInt().coerceIn(0, 255)
             canvas.save()
@@ -158,6 +182,13 @@ class LyricsView(context: Context) : View(context) {
             canvas.translate(-w / 2f, -l.height / 2f)
             l.draw(canvas)
             canvas.restore()
+            if (paint.alpha > 20) {
+                var widest = 0f
+                for (n in 0 until l.lineCount) widest = maxOf(widest, l.getLineWidth(n))
+                val halfW = widest * s / 2f
+                val mid = paddingLeft + w / 2f
+                hits.add(Hit(lines[i].id, RectF(mid - halfW, cy - half, mid + halfW, cy + half)))
+            }
         }
     }
 

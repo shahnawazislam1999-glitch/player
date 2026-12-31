@@ -564,6 +564,19 @@ class SentenceEngine(
         seekToSub(q)                         // show the new scene at once, while the finger is still sliding
     }
 
+    /** A tap on a subtitle: play from the start of exactly that line. */
+    fun playLine(i: Int) {
+        if (i !in subs.indices) return
+        if (free) {
+            seekToSub(i)
+            freeIdx = -2
+            player()?.play()
+            publishLater()
+        } else {
+            jumpTo(i, true)
+        }
+    }
+
     fun cmd(op: String) {
         val p = player() ?: return
         if (!hasSubs) {
