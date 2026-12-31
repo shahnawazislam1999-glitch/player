@@ -113,7 +113,7 @@ class FloatService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Floating subtitle window")
-            .setContentText(if (hidden) "Hidden. Tap Show to bring it back." else "Shows over other apps while ShadowPlayer is minimized")
+            .setContentText(if (hidden) "Hidden. Tap Show to bring it back." else "Shows over other apps while Ox Play is minimized")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -267,7 +267,7 @@ class FloatService : Service() {
         val manager = wm ?: return
         val params = lp ?: return
         val t = FloatBridge.text
-        sentence?.text = if (t.isEmpty()) "ShadowPlayer \u2022 waiting for the next sentence..." else t
+        sentence?.text = if (t.isEmpty()) "Ox Play \u2022 waiting for the next sentence..." else t
         playBtn?.setImageResource(if (FloatBridge.playing) R.drawable.ic_pause else R.drawable.ic_play)
         val show = FloatBridge.hasPlayer() && !FloatBridge.appInFront && !manualHidden()
         try {

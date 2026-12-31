@@ -92,9 +92,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun brand(): CharSequence = android.text.SpannableString("Repeat&Repeat").apply {
-        setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF3B4E")), 6, 7, 0)
-        setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#2F7BFF")), 7, 13, 0)
+    private fun brand(): CharSequence = android.text.SpannableString("ox play").apply {
+        setSpan(StackedOx(), 0, 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** Draws "ox" standing upright: a red o on top of a blue x. */
+    private class StackedOx : android.text.style.ReplacementSpan() {
+        private fun letters(paint: android.graphics.Paint) = android.graphics.Paint(paint).apply { textSize = paint.textSize * 0.92f }
+
+        override fun getSize(paint: android.graphics.Paint, text: CharSequence?, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
+            if (fm != null) paint.getFontMetricsInt(fm)
+            val p = letters(paint)
+            return kotlin.math.ceil(maxOf(p.measureText("o"), p.measureText("x"))).toInt()
+        }
+
+        override fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float,
+                          top: Int, y: Int, bottom: Int, paint: android.graphics.Paint) {
+            val p = letters(paint)
+            p.textAlign = android.graphics.Paint.Align.CENTER
+            val mid = x + maxOf(p.measureText("o"), p.measureText("x")) / 2f
+            p.color = Color.parseColor("#FF3B4E")
+            canvas.drawText("o", mid, y - paint.textSize * 0.36f, p)
+            p.color = Color.parseColor("#2F7BFF")
+            canvas.drawText("x", mid, y + paint.textSize * 0.17f, p)
+        }
     }
 
     private val askDelete = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
@@ -1103,7 +1124,7 @@ class MainActivity : AppCompatActivity() {
         }
         adapter.saveShelves(list)
         adapter.items = out
-        adapter.plainGrid = filterMode != 1        // the Recent tab keeps heart and bar, like the Recently watched row
+        adapter.plainGrid = filterMode != 1        // the Recent tab keeps the watched bar, like the Recently watched row
         foldersBtn.alpha = if (foldersMode && filterMode == 0) 1f else 0.6f
         styleChips()
         adapter.notifyDataSetChanged()
@@ -1113,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
             else if (q.isNotEmpty()) showEmpty("Nothing matches your search.", false)
             else if (filterMode == 1) showEmpty("Nothing played yet.\nVideos you watch show up here.", false)
             else if (filterMode == 3) showEmpty("No new videos.\nNewly added or synced videos show up here until you watch them.", false)
-            else if (filterMode == 2) showEmpty("No favorites yet.\nTap the heart on any video to add it.", false)
+            else if (filterMode == 2) showEmpty("No favorites yet.\nUse the three dots on a video to add it.", false)
             else showEmpty("Nothing to show.", false)
         } else {
             emptyBox.visibility = View.GONE

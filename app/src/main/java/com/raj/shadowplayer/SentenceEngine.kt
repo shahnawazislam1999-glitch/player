@@ -24,8 +24,8 @@ class SentenceEngine(
         fun onFlags(starred: Boolean, bookmarked: Boolean, customRepeat: Int, globalRepeat: Int, delaySec: Double, curIndex: Int)
         fun onSub2(text: String, on: Boolean, has: Boolean)
         fun onFilters(words: String, range: String)
-        /** The line before the current one and the lines after it (lyrics view). */
-        fun onLines(before: String, after: List<String>)
+        /** The sentences around the spoken one (lyrics view). current = -1 in a pause or when the line is hidden. */
+        fun onLines(lines: List<LyricLine>, current: Int, lastSpoken: Int)
         fun toast(msg: String)
     }
 
@@ -1217,7 +1217,7 @@ class SentenceEngine(
     private fun publish() {
         val d = data
         if (subs.isEmpty()) {
-            host.onLines("", emptyList())
+            host.onLines(emptyList(), -1, -1)
             host.onSubtitle("", uiPlaying)
             host.onFlags(false, false, 0, settings.repeatAll, settings.delaySec, -1)
             host.onSub2("", false, false)
@@ -1258,22 +1258,39 @@ class SentenceEngine(
             if (free) d == null || settings.hiddenOnly || !d.hidden.contains(subs[i].text) else isPlayable(i)
         var from = gs
         var to = ge
+        var current = gs
         if (free && freeIdx < 0) {
-            // a gap between two lines: the last spoken line stays above, the coming ones below
+            // a pause between two lines: the last spoken line keeps its place until the next one starts
             val t = matchTime((player()?.currentPosition ?: 0L) / 1000.0)
             val last = subs.indexOfLast { it.start <= t }
             from = last + 1
             to = last
+            current = -1
+        } else if (gs !in subs.indices || (free && !shown(gs))) {
+            from = gs + 1
+            to = gs
+            current = -1
         }
-        var b = from - 1
-        while (b >= 0 && !shown(b)) b--
-        val after = ArrayList<String>()
-        var n = to + 1
-        while (n < subs.size && after.size < 2) {
-            if (shown(n)) after.add(subs[n].text)
-            n++
+        val before = ArrayList<LyricLine>()
+        var i = from - 1
+        while (i >= 0 && before.size < 3) {
+            if (i < subs.size && shown(i)) before.add(LyricLine(i, subs[i].text))
+            i--
         }
-        host.onLines(if (b in subs.indices) subs[b].text else "", after)
+        before.reverse()
+        val lines = ArrayList<LyricLine>(before)
+        // several sentences repeated together are one block
+        if (current >= 0) lines.add(LyricLine(current, (from..to).filter { it in subs.indices }.joinToString(" ") { subs[it].text }))
+        i = to + 1
+        var after = 0
+        while (i < subs.size && after < 4) {
+            if (i >= 0 && shown(i)) {
+                lines.add(LyricLine(i, subs[i].text))
+                after++
+            }
+            i++
+        }
+        host.onLines(lines, current, before.lastOrNull()?.id ?: -1)
     }
 
     private fun publishSecond(mainText: String, gs: Int, ge: Int) {

@@ -66,7 +66,7 @@ class LobbyAdapter(
     }
 
     var items: List<LobbyItem> = emptyList()
-    /** Grid cards show a clean thumbnail (no heart, no watched bar). */
+    /** Grid cards show a clean thumbnail (no watched bar). */
     var plainGrid = true
     private val shelfScroll = HashMap<String, android.os.Parcelable?>()
 
@@ -87,7 +87,7 @@ class LobbyAdapter(
     }
 
     private class CardViews(val root: LinearLayout, val thumb: ImageView, val duration: TextView, val track: View, val fill: View,
-                            val heart: ImageView, val title: TextView, val meta: TextView, val more: ImageView)
+                            val title: TextView, val meta: TextView, val more: ImageView)
 
     private class CardHolder(val v: CardViews) : RecyclerView.ViewHolder(v.root)
     private class HeroHolder(val root: View, val thumb: ImageView, val title: TextView, val meta: TextView, val track: View, val fill: View) :
@@ -157,11 +157,6 @@ class LobbyAdapter(
         dlp.setMargins(0, 0, c.dp(6), c.dp(10))
         box.addView(dur, dlp)
         val bar = progressBar(c, box, c.dp(6), c.dp(4))
-        val heart = ImageView(c)
-        heart.setPadding(c.dp(7), c.dp(7), c.dp(7), c.dp(7))
-        heart.background = android.graphics.drawable.InsetDrawable(
-            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x88000000.toInt()) }, c.dp(3))
-        box.addView(heart, FrameLayout.LayoutParams(c.dp(36), c.dp(36), Gravity.TOP or Gravity.END))
         root.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val line = LinearLayout(c)
@@ -183,13 +178,7 @@ class LobbyAdapter(
         line.addView(more, LinearLayout.LayoutParams(c.dp(30), c.dp(38)))
         root.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         springy(root)
-        return CardViews(root, thumb, dur, bar.first, bar.second, heart, title, meta, more)
-    }
-
-    private fun bindHeart(iv: ImageView, on: Boolean) {
-        iv.setImageResource(if (on) R.drawable.ic_heart_filled else R.drawable.ic_heart)
-        iv.setColorFilter(if (on) Color.parseColor("#FF3B4E") else Color.WHITE)
-        iv.contentDescription = if (on) "Remove from favorites" else "Add to favorites"
+        return CardViews(root, thumb, dur, bar.first, bar.second, title, meta, more)
     }
 
     private fun bindCard(h: CardViews, v: VideoItem, from: List<VideoItem>?, plain: Boolean) {
@@ -204,11 +193,8 @@ class LobbyAdapter(
             else -> "New"
         }
         h.meta.text = state + "  \u2022  " + fmtSize(v.size)
-        // "plain" rows keep only the duration on the picture; favorite is still in the three-dot menu
+        // "plain" rows keep only the duration on the picture; favorite is in the three-dot menu
         if (plain) h.track.visibility = View.GONE
-        h.heart.visibility = if (plain) View.GONE else View.VISIBLE
-        bindHeart(h.heart, host.isFavorite(v))
-        h.heart.setOnClickListener { host.toggleFavorite(v) }
         h.more.setOnClickListener { host.menu(v, it) }
         h.root.setOnClickListener { host.play(v, from) }
         h.root.setOnLongClickListener { host.menu(v, h.more); true }

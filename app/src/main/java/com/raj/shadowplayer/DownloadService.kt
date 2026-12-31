@@ -110,7 +110,7 @@ class DownloadService : Service() {
                         NOTIF_ID + 1 + (id.hashCode() and 0xFFF),
                         NotificationCompat.Builder(this, CHANNEL)
                             .setSmallIcon(R.drawable.ic_notify)
-                            .setContentTitle("ShadowPlayer")
+                            .setContentTitle("Ox Play")
                             .setContentText(result)
                             .setAutoCancel(true)
                             .build()

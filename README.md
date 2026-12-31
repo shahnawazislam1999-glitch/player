@@ -1,4 +1,4 @@
-# ShadowPlayer
+# Ox Play
 
 Native Android video player (Kotlin + Media3) with the full-screen sentence-practice features of SHADOWit.
 No web page, no uploads: open the app, allow file access, pick a video.
@@ -11,7 +11,7 @@ No web page, no uploads: open the app, allow file access, pick a video.
 - Hold two fingers for 1 second = copy the subtitle on screen. 3-dot menu > Show hidden sentences brings hidden lines back.
 - Slide up on the right half: volume goes to 200%.
 - New: videos never opened (newly added or synced) have their own "New" chip and home row.
-- Home screen: the last video large, then Recently watched, Watched often (opened twice or more), My favorites (each scrolls sideways) and a poster grid of all videos with duration and watched bar. Tap the heart, or the three dots / long press for more options.
+- Home screen: the last video large, then Recently watched, Watched often (opened twice or more), My favorites (each scrolls sideways) and a poster grid of all videos with duration and watched bar. Three dots / long press for favorites and more options.
 - Smart pen (Xiaomi 2nd gen) while the player is on screen: UP = play / pause, DOWN = next subtitle, DOWN twice quickly = previous subtitle.
 - Tap a video: full screen opens at once. Controls are hidden; gestures:
   - tap middle = play/pause, tap left/right = previous/next sentence (instant, tap as fast as you like), double tap in the MIDDLE only = show/pin the seek bar and controls

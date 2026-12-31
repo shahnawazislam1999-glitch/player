@@ -178,9 +178,7 @@ class PlayerUi(
     private var sub2Has = false
     // [FS_LYRICS] lyrics view: previous line (dim), current line (bright), the next lines (dim)
     private val fsLyrics = ImageView(act)
-    private val prevText = TextView(act)
-    private val nextText1 = TextView(act)
-    private val nextText2 = TextView(act)
+    private val lyricsView = LyricsView(act)
     private var lyrics = prefs.getBoolean("fs_lyrics", false)
     // [FS_ASPECT] picture size: fit, crop, stretch or a fixed ratio
     private val fsAspect = ImageView(act)
@@ -300,10 +298,8 @@ class PlayerUi(
     override fun onSub2(text: String, on: Boolean, has: Boolean) { setSub2(text, on, has) }
     override fun onFilters(words: String, range: String) { filterWords = words; filterRange = range }
     override fun toast(msg: String) { toastShort(msg) }
-    override fun onLines(before: String, after: List<String>) {
-        prevText.text = before
-        nextText1.text = after.getOrElse(0) { "" }
-        nextText2.text = after.getOrElse(1) { "" }
+    override fun onLines(lines: List<LyricLine>, current: Int, lastSpoken: Int) {
+        lyricsView.setLines(lines, current, lastSpoken)
     }
 
     init {
@@ -360,21 +356,10 @@ class PlayerUi(
         sub2Text.visibility = View.GONE
         subBox.orientation = LinearLayout.VERTICAL
         subBox.gravity = Gravity.CENTER_HORIZONTAL
-        for (t in listOf(prevText, nextText1, nextText2)) {
-            t.setTextColor(Color.argb(120, 255, 255, 255))
-            t.setTypeface(t.typeface, android.graphics.Typeface.BOLD)
-            t.gravity = Gravity.CENTER
-            t.setShadowLayer(7f, 0f, 1.5f, Color.BLACK)
-            t.maxLines = 2
-            t.ellipsize = android.text.TextUtils.TruncateAt.END
-            t.setPadding(0, dp(6), 0, dp(6))
-            t.visibility = View.GONE
-        }
-        subBox.addView(prevText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        lyricsView.visibility = View.GONE
+        subBox.addView(lyricsView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         subBox.addView(subtitleText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         subBox.addView(sub2Text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        subBox.addView(nextText1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        subBox.addView(nextText2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         panel.addView(subBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
 
         // [FS_STRIP] very dim buttons in a horizontal strip (top right, left of the three dots).
@@ -1005,7 +990,11 @@ class PlayerUi(
         val shortSide = minOf(dm.widthPixels, dm.heightPixels)
         subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.085f else 0.055f))
         sub2Text.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.065f else 0.045f))
-        for (t in listOf(prevText, nextText1, nextText2)) t.setTextSize(TypedValue.COMPLEX_UNIT_PX, shortSide * (if (textOnly) 0.058f else 0.042f))
+        val lyricSize = shortSide * (if (textOnly) 0.078f else 0.055f)
+        val lyricRoom = if (textOnly) (dm.heightPixels * 0.7f).toInt()
+            else if (dm.widthPixels > dm.heightPixels) (dm.heightPixels * 0.44f).toInt()
+            else minOf((lyricSize * 10f).toInt(), (dm.heightPixels * 0.42f).toInt())
+        lyricsView.setTextMetrics(lyricSize, lyricRoom)
         val landscapeLyrics = lyrics && !floating && !textOnly && dm.widthPixels > dm.heightPixels
         // a dim box keeps the lines readable where they lie over the picture
         subBox.setBackgroundColor(if (landscapeLyrics) Color.argb(110, 0, 0, 0) else Color.TRANSPARENT)
@@ -1030,6 +1019,10 @@ class PlayerUi(
             val videoH = minOf(contentW / shownAspect(), contentH.toFloat())
             val top = insetT + ((contentH + videoH) / 2f).toInt() + dp(14)
             val fillsScreen = aspectMode == 1 || aspectMode == 2
+            if (lyrics && !fillsScreen && dm.heightPixels - top >= dp(260)) {
+                // the lyrics take what is left under the picture
+                lyricsView.setTextMetrics(lyricSize, minOf(lyricRoom, dm.heightPixels - top - dp(56)))
+            }
             if (fillsScreen || (lyrics && dm.heightPixels - top < dp(260))) {
                 // no room under the picture: the lines go over its lower part
                 lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -2518,7 +2511,7 @@ class PlayerUi(
         item("Bulk delete", "Pick many subtitles and delete them") { showBulkDeleteDialog(engine.sentencesJson()) }
         // ===== ABOUT_MENU_BEGIN: About app + credit (last items of the 3-dot menu) =====
         header("ABOUT")
-        item("About app", "ShadowPlayer, version and credits") { showAboutDialog() }
+        item("About app", "Ox Play, version and credits") { showAboutDialog() }
         val credit = TextView(act)
         credit.text = "Developed by Raj"
         credit.gravity = Gravity.CENTER
@@ -2550,13 +2543,13 @@ class PlayerUi(
         main.removeCallbacks(hideRunnable)
         try {
             AlertDialog.Builder(ownerAct)
-                .setTitle("ShadowPlayer")
+                .setTitle("Ox Play")
                 .setMessage(msg)
                 .setPositiveButton("OK", null)
                 .setOnDismissListener { poke() }
                 .show()
         } catch (e: Exception) {
-            Toast.makeText(act, "ShadowPlayer - Developed by Raj", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, "Ox Play - Developed by Raj", Toast.LENGTH_LONG).show()
         }
     }
     // ===== ABOUT_DIALOG_END =====
@@ -2722,28 +2715,17 @@ class PlayerUi(
     /** The sentence that is playing now (sent by the page) and whether it is playing. Shown on the video while full screen. */
     fun setSubtitle(text: String, playing: Boolean) {
         FloatBridge.onSubtitle(text, playing)
-        val moved = lyrics && text.isNotEmpty() && subtitleText.text.toString() != text
         subtitleText.text = text
-        if (moved) {
-            // the lines glide up when the next one starts
-            subBox.animate().cancel()
-            subBox.translationY = dp(18).toFloat()
-            subBox.alpha = 0.55f
-            subBox.animate().translationY(0f).alpha(1f).setDuration(220).start()
-        }
         fsPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         syncSubtitleViews()
     }
 
     /** Subtitle lines on the picture: shown only in full screen, only when there is text and the on / off toggle is on. */
     private fun syncSubtitleViews() {
-        subtitleText.visibility = if (fullscreen && (subsVisible || textOnly) && subtitleText.text.isNotEmpty()) View.VISIBLE else View.GONE
-        val on = lyrics && !floating && fullscreen && (subsVisible || textOnly)
-        val landscape = act.resources.displayMetrics.widthPixels > act.resources.displayMetrics.heightPixels
-        prevText.visibility = if (on && prevText.text.isNotEmpty()) View.VISIBLE else View.GONE
-        nextText1.visibility = if (on && nextText1.text.isNotEmpty()) View.VISIBLE else View.GONE
-        // landscape has less height: one coming line is enough there
-        nextText2.visibility = if (on && nextText2.text.isNotEmpty() && (!landscape || textOnly)) View.VISIBLE else View.GONE
+        val on = lyrics && !floating && fullscreen && (subsVisible || textOnly) && !lyricsView.isEmpty
+        lyricsView.visibility = if (on) View.VISIBLE else View.GONE
+        // in lyrics view the spoken sentence is drawn by the lyrics view itself
+        subtitleText.visibility = if (!on && fullscreen && (subsVisible || textOnly) && subtitleText.text.isNotEmpty()) View.VISIBLE else View.GONE
         applySub2()
     }
 
@@ -3148,7 +3130,7 @@ class PlayerUi(
                 prefs.edit().putBoolean(FloatService.PREF_ON, on).apply()
                 if (on) prefs.edit().putBoolean(FloatService.PREF_HIDDEN, false).apply()
                 if (on && !FloatService.canDraw(act)) {
-                    toastLong("Allow \"Display over other apps\" for ShadowPlayer, then come back.")
+                    toastLong("Allow \"Display over other apps\" for Ox Play, then come back.")
                     pa?.askOverlayPermission()
                 } else if (on && pa != null && !pa.notificationsAllowed()) {
                     pa.askNotificationPermission()

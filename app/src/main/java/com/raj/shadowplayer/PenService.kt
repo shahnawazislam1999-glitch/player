@@ -32,7 +32,7 @@ class PenService : Service() {
         )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("ShadowPlayer")
+            .setContentTitle("Ox Play")
             .setContentText("Smart pen and background play are on")
             .setContentIntent(open)
             .setOngoing(true)

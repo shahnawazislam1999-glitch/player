@@ -218,7 +218,7 @@ class PlayerActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         } catch (e: Exception) {
             leavingForPicker = false
-            Toast.makeText(this, "Open Settings > Apps > ShadowPlayer > Display over other apps", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open Settings > Apps > Ox Play > Display over other apps", Toast.LENGTH_LONG).show()
         }
     }
 
