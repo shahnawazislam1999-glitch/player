@@ -549,6 +549,21 @@ class SentenceEngine(
         publishLater()
     }
 
+    /** Finger slid on the subtitle text: one subtitle forward (dir = 1) or back (dir = -1), and the picture goes with it. */
+    fun step(dir: Int) {
+        if (!hasSubs) return
+        if (free) {
+            cmd(if (dir > 0) "next" else "prev")
+            return
+        }
+        updateVisibility()
+        var q = sentenceIndex + dir          // always in file order, also when shuffle is on
+        while (q in subs.indices && !isPlayable(q)) q += dir
+        if (q !in subs.indices) return
+        jumpTo(q, uiPlaying)
+        seekToSub(q)                         // show the new scene at once, while the finger is still sliding
+    }
+
     fun cmd(op: String) {
         val p = player() ?: return
         if (!hasSubs) {

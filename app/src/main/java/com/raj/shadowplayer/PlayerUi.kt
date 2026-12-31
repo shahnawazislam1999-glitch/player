@@ -92,6 +92,7 @@ import android.widget.CheckBox
 
 /** Full screen gestures: width of the left and the right tap zone (fraction of the screen width). The rest is the middle. */
 private const val FS_SIDE_ZONE = 0.30f
+private const val SUB_STEP_DP = 56        // finger travel for one subtitle
 /** Hold on the left / right side of the picture: video position moves this many ms every 100 ms (200 = 2x). */
 private const val FS_HOLD_STEP_MS = 200L
 
@@ -1165,6 +1166,16 @@ class PlayerUi(
                 engine.cmd("hide")
             }
         }
+        // [FS_SUBSWIPE] a slide up / down that starts on the subtitle text changes the subtitle
+        var downOnSubs = false
+        var subSwiping = false
+        var subSteps = 0
+        var subAnchorY = 0f
+        fun stepSubs(y: Float) {
+            val stepPx = dp(SUB_STEP_DP).toFloat()
+            while (subAnchorY - y >= stepPx) { engine.step(1); subAnchorY -= stepPx; subSteps++ }     // finger up = next
+            while (y - subAnchorY >= stepPx) { engine.step(-1); subAnchorY += stepPx; subSteps++ }    // finger down = previous
+        }
         val detector = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
 
@@ -1198,6 +1209,19 @@ class PlayerUi(
                 if (e1 == null || !fullscreen || locked || multiActive) return false
                 val dx = e2.x - e1.x
                 val dy = e2.y - e1.y
+                // sliding through the subtitles
+                if (subSwiping) {
+                    stepSubs(e2.y)
+                    return true
+                }
+                if (!swiping && adjMode == 0 && downOnSubs && Math.abs(dy) >= slop * 2 && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+                    subSwiping = true
+                    subSteps = 0
+                    subAnchorY = e1.y
+                    tapLayer.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    stepSubs(e2.y)
+                    return true
+                }
                 // already sliding for brightness / volume
                 if (adjMode != 0) {
                     updateAdjust(e2.y)
@@ -1226,6 +1250,8 @@ class PlayerUi(
                 prevDownX = curDownX
                 curDownX = e.x
                 tapMoved = false
+                downOnSubs = isOnSubtitle(e.x, e.y)
+                subSwiping = false
             }
             if (e.actionMasked == MotionEvent.ACTION_UP) upAt = e.eventTime
             if (e.actionMasked == MotionEvent.ACTION_MOVE && (Math.abs(e.x - curDownX) > slop || Math.abs(e.y - holdDownY) > slop)) tapMoved = true
@@ -1305,11 +1331,26 @@ class PlayerUi(
             }
             detector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                // a short flick that did not travel a full step still moves one subtitle
+                if (subSwiping && subSteps == 0 && e.actionMasked == MotionEvent.ACTION_UP) {
+                    val moved = subAnchorY - e.y
+                    if (Math.abs(moved) >= dp(24)) engine.step(if (moved > 0) 1 else -1)
+                }
+                subSwiping = false
                 if (swiping) endSwipe()
                 if (adjMode != 0) endAdjust()
             }
             true
         }
+    }
+
+    /** True when the touch (tapLayer coordinates) is on the subtitle text, with a little extra room around it. */
+    private fun isOnSubtitle(x: Float, y: Float): Boolean {
+        if (!engine.hasSubs || subBox.visibility != View.VISIBLE || subBox.height <= 0) return false
+        val px = x + tapLayer.left
+        val py = y + tapLayer.top
+        val room = dp(24)
+        return px >= subBox.left - room && px <= subBox.right + room && py >= subBox.top - room && py <= subBox.bottom + room
     }
 
     /** True when [x] is in the left or right tap zone (not the middle play / pause area). */
