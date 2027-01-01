@@ -1019,7 +1019,7 @@ class PlayerUi(
             val fillsScreen = aspectMode == 1 || aspectMode == 2
             if (lyrics && !fillsScreen && dm.heightPixels - top >= dp(260)) {
                 // the lyrics take what is left under the picture
-                lyricsView.setTextMetrics(lyricSize, minOf(lyricRoom, dm.heightPixels - top - dp(56)))
+                lyricsView.setTextMetrics(lyricSize, minOf(lyricRoom, dm.heightPixels - top - dp(64)))
             }
             if (fillsScreen || (lyrics && dm.heightPixels - top < dp(260))) {
                 // no room under the picture: the lines go over its lower part
@@ -2443,8 +2443,12 @@ class PlayerUi(
     }
 
     private fun applySub2() {
+        val show = fullscreen && (subsVisible || textOnly) && sub2On && sub2Has && sub2Str.isNotEmpty() && subtitleText.text.isNotEmpty()
+        // in lyrics view the translation is part of the lyrics, under the spoken sentence
+        val inLyrics = lyricsView.visibility == View.VISIBLE
+        lyricsView.setTranslation(if (show && inLyrics) sub2Str else "")
         sub2Text.text = sub2Str
-        sub2Text.visibility = if (fullscreen && (subsVisible || textOnly) && sub2On && sub2Has && sub2Str.isNotEmpty() && subtitleText.text.isNotEmpty()) View.VISIBLE else View.GONE
+        sub2Text.visibility = if (show && !inLyrics) View.VISIBLE else View.GONE
     }
 
     private fun fmtSync(d: Double): String {

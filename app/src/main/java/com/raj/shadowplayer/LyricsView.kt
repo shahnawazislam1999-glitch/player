@@ -28,6 +28,14 @@ class LyricsView(context: Context) : View(context) {
         typeface = Typeface.DEFAULT_BOLD
         setShadowLayer(7f, 0f, 1.5f, Color.BLACK)
     }
+    // the translated subtitle: written directly under the spoken sentence, so it can never fall off the screen
+    private val transPaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#BDE7FF")
+        typeface = Typeface.DEFAULT_BOLD
+        setShadowLayer(7f, 0f, 1.5f, Color.BLACK)
+    }
+    private var translation = ""
+    private var transLayout: StaticLayout? = null
     private var lines: List<LyricLine> = emptyList()
     private var layouts: List<StaticLayout> = emptyList()
     private var builtWidth = -1
@@ -50,6 +58,14 @@ class LyricsView(context: Context) : View(context) {
     }
 
     val isEmpty: Boolean get() = lines.isEmpty()
+
+    /** "" = no translation. */
+    fun setTranslation(text: String) {
+        if (text == translation) return
+        translation = text
+        transLayout = null
+        invalidate()
+    }
 
     private class Hit(val id: Int, val box: RectF)
     private val hits = ArrayList<Hit>()
@@ -120,6 +136,17 @@ class LyricsView(context: Context) : View(context) {
                 .setLineSpacing(0f, 1.05f)
                 .build()
         }
+        transLayout = null
+    }
+
+    private fun translationLayout(w: Int): StaticLayout? {
+        if (translation.isEmpty()) return null
+        transPaint.textSize = paint.textSize * 0.8f
+        val old = transLayout
+        if (old != null && old.width == w) return old
+        return StaticLayout.Builder.obtain(translation, 0, translation.length, transPaint, w)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .build().also { transLayout = it }
     }
 
     private fun focusAmount(i: Int): Float = (1f - abs(i - position)).coerceIn(0f, 1f)
@@ -132,6 +159,9 @@ class LyricsView(context: Context) : View(context) {
         if (builtWidth != w) build(w)
         step()
         val gap = paint.textSize * 0.55f
+        val trans = translationLayout(w)
+        val transPad = paint.textSize * 0.2f
+        val transRoom = if (trans != null) trans.height + transPad else 0f
 
         // centre of every line, stacked downward
         val centres = FloatArray(layouts.size)
@@ -139,7 +169,8 @@ class LyricsView(context: Context) : View(context) {
         for (i in layouts.indices) {
             val h = layouts[i].height * scaleOf(i)
             centres[i] = y + h / 2f
-            y += h + gap
+            // the spoken line also makes room for its translation, pushing the coming lines down
+            y += h + gap + if (i == target) transRoom * focusAmount(i) else 0f
         }
         val p = position.coerceIn(0f, (layouts.size - 1).toFloat())
         val a = p.toInt()
@@ -151,7 +182,8 @@ class LyricsView(context: Context) : View(context) {
             for (k in maxOf(0, f - 2) until f) above += layouts[k].height * SMALL + gap
             // a very long pair must never push the spoken line off the bottom
             val half = layouts[f].height / 2f
-            return above.coerceAtMost(maxOf(half + gap / 2f, height - half - gap))
+            val below = half + if (f == target) transRoom else 0f
+            return above.coerceAtMost(maxOf(half + gap / 2f, height - below - gap / 2f))
         }
         val anchor = wanted(a) + (wanted(b) - wanted(a)) * (p - a)
         hits.clear()
@@ -182,12 +214,21 @@ class LyricsView(context: Context) : View(context) {
             canvas.translate(-w / 2f, -l.height / 2f)
             l.draw(canvas)
             canvas.restore()
+            var bottom = cy + half
+            if (trans != null && i == target && focusAmount(i) > 0f) {
+                transPaint.alpha = (255 * focusAmount(i)).toInt()
+                canvas.save()
+                canvas.translate(paddingLeft.toFloat(), bottom + transPad)
+                trans.draw(canvas)
+                canvas.restore()
+                bottom += transRoom
+            }
             if (paint.alpha > 20) {
                 var widest = 0f
                 for (n in 0 until l.lineCount) widest = maxOf(widest, l.getLineWidth(n))
                 val halfW = widest * s / 2f
                 val mid = paddingLeft + w / 2f
-                hits.add(Hit(lines[i].id, RectF(mid - halfW, cy - half, mid + halfW, cy + half)))
+                hits.add(Hit(lines[i].id, RectF(mid - halfW, cy - half, mid + halfW, bottom)))
             }
         }
     }
